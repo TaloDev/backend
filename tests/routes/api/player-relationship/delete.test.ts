@@ -259,4 +259,133 @@ describe('Player relationship API - delete', () => {
       })
     })
   })
+
+  it('should let the receiver decline a pending request and only notify the sender', async () => {
+    const {
+      identifyMessage: identifyMessage1,
+      ticket: ticket1,
+      player: player1,
+      apiKey,
+      token,
+    } = await createSocketIdentifyMessage([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.READ_PLAYER_RELATIONSHIPS,
+      APIKeyScope.WRITE_PLAYER_RELATIONSHIPS,
+    ])
+    const player2 = await new PlayerFactory([apiKey.game]).one()
+    await em.persist(player2).flush()
+
+    const { identifyMessage: identifyMessage2, ticket: ticket2 } = await persistTestSocketTicket(
+      apiKey,
+      player2,
+    )
+
+    const subscription = await new PlayerAliasSubscriptionFactory()
+      .withSubscriber(player1.aliases[0])
+      .withSubscribedTo(player2.aliases[0])
+      .unidirectional()
+      .pending()
+      .one()
+    await em.persist(subscription).flush()
+
+    await createTestSocket(`/?ticket=${ticket1}`, async (client1, _wss, port) => {
+      const client2 = await createTestClient(port, `/?ticket=${ticket2}`, { waitForReady: false })
+
+      await client1.identify(identifyMessage1)
+      await client2.identify(identifyMessage2)
+
+      await request(app)
+        .delete(`/v1/players/relationships/${subscription.id}`)
+        .auth(token, { type: 'bearer' })
+        .set('x-talo-alias', String(player2.aliases[0].id))
+        .expect(204)
+
+      const deleted = await em
+        .repo(PlayerAliasSubscription)
+        .findOne(subscription.id, { refresh: true })
+      expect(deleted).toBeNull()
+
+      await client1.expectJson((actual) => {
+        expect(actual.res).toBe('v1.player-relationships.subscription-declined')
+        expect(actual.data.subscription.id).toBe(subscription.id)
+        expect(actual.data.subscription.subscriber.id).toBe(player1.aliases[0].id)
+        expect(actual.data.subscription.subscribedTo.id).toBe(player2.aliases[0].id)
+      })
+
+      await client2.dontExpectJson((actual) => {
+        expect(actual.res).toBe('v1.player-relationships.subscription-declined')
+      })
+    })
+  })
+
+  it('should let the receiver delete a confirmed bidirectional relationship', async () => {
+    const {
+      identifyMessage: identifyMessage1,
+      ticket: ticket1,
+      player: player1,
+      apiKey,
+      token,
+    } = await createSocketIdentifyMessage([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.READ_PLAYER_RELATIONSHIPS,
+      APIKeyScope.WRITE_PLAYER_RELATIONSHIPS,
+    ])
+    const player2 = await new PlayerFactory([apiKey.game]).one()
+    await em.persist(player2).flush()
+
+    const { identifyMessage: identifyMessage2, ticket: ticket2 } = await persistTestSocketTicket(
+      apiKey,
+      player2,
+    )
+
+    const subscription1 = await new PlayerAliasSubscriptionFactory()
+      .withSubscriber(player1.aliases[0])
+      .withSubscribedTo(player2.aliases[0])
+      .bidirectional()
+      .confirmed()
+      .one()
+
+    const subscription2 = await new PlayerAliasSubscriptionFactory()
+      .withSubscriber(player2.aliases[0])
+      .withSubscribedTo(player1.aliases[0])
+      .bidirectional()
+      .confirmed()
+      .one()
+
+    await em.persist([subscription1, subscription2]).flush()
+
+    await createTestSocket(`/?ticket=${ticket1}`, async (client1, _wss, port) => {
+      const client2 = await createTestClient(port, `/?ticket=${ticket2}`, { waitForReady: false })
+
+      await client1.identify(identifyMessage1)
+      await client2.identify(identifyMessage2)
+
+      await request(app)
+        .delete(`/v1/players/relationships/${subscription1.id}`)
+        .auth(token, { type: 'bearer' })
+        .set('x-talo-alias', String(player2.aliases[0].id))
+        .expect(204)
+
+      const deleted1 = await em
+        .repo(PlayerAliasSubscription)
+        .findOne(subscription1.id, { refresh: true })
+      const deleted2 = await em
+        .repo(PlayerAliasSubscription)
+        .findOne(subscription2.id, { refresh: true })
+      expect(deleted1).toBeNull()
+      expect(deleted2).toBeNull()
+
+      await client1.expectJson((actual) => {
+        expect(actual.res).toBe('v1.player-relationships.subscription-deleted')
+        expect(actual.data.subscription.id).toBe(subscription1.id)
+        expect(actual.data.reciprocalSubscription.id).toBe(subscription2.id)
+      })
+
+      await client2.expectJson((actual) => {
+        expect(actual.res).toBe('v1.player-relationships.subscription-deleted')
+        expect(actual.data.subscription.id).toBe(subscription1.id)
+        expect(actual.data.reciprocalSubscription.id).toBe(subscription2.id)
+      })
+    })
+  })
 })

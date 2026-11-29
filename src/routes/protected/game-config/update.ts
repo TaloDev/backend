@@ -2,9 +2,10 @@ import { EntityManager } from '@mikro-orm/mysql'
 import { z } from 'zod'
 import AdminAPIKey from '../../../entities/admin-api-key.js'
 import { GameActivityType } from '../../../entities/game-activity.js'
-import Game, { MAX_LIVE_CONFIG_VALUE_LENGTH } from '../../../entities/game.js'
+import Game from '../../../entities/game.js'
 import User, { UserType } from '../../../entities/user.js'
 import createGameActivity from '../../../lib/logging/createGameActivity.js'
+import { PropScope } from '../../../lib/props/propLimits.js'
 import { mergeAndSanitiseProps, sanitiseProps } from '../../../lib/props/sanitiseProps.js'
 import { protectedRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { updatePropsSchema } from '../../../lib/validation/propsSchema.js'
@@ -30,7 +31,7 @@ export async function updateGameConfigHandler({
   const { accepted, rejected } = mergeAndSanitiseProps({
     prevProps: game.props,
     newProps: props,
-    valueLimit: MAX_LIVE_CONFIG_VALUE_LENGTH,
+    scope: PropScope.GameConfig,
   })
 
   const propsError = buildPropsError(rejected)

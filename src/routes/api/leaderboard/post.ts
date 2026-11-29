@@ -10,6 +10,7 @@ import { PropRejectionError } from '../../../lib/errors/propRejectionError.js'
 import triggerIntegrations from '../../../lib/integrations/triggerIntegrations.js'
 import { withRedisLock } from '../../../lib/perf/redisLock.js'
 import { filterProfaneProps } from '../../../lib/props/filterProfaneProps.js'
+import { PropScope } from '../../../lib/props/propLimits.js'
 import { hardSanitiseProps, mergeAndSanitiseProps } from '../../../lib/props/sanitiseProps.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { playerAliasHeaders } from '../../../lib/validation/playerHeadersSchema.js'
@@ -53,7 +54,10 @@ function createEntry({
   props,
   profanityRejected,
 }: CreateEntryParams) {
-  const { accepted, rejected: sizeRejected } = hardSanitiseProps({ props })
+  const { accepted, rejected: sizeRejected } = hardSanitiseProps({
+    props,
+    scope: PropScope.LeaderboardEntryProp,
+  })
   const allRejected = [...profanityRejected, ...sizeRejected]
   if (allRejected.length > 0) {
     throw new PropRejectionError(allRejected)
@@ -150,6 +154,7 @@ async function writeEntry({
       const { accepted, rejected } = mergeAndSanitiseProps({
         prevProps: existing.props.getItems(),
         newProps: acceptedProps,
+        scope: PropScope.LeaderboardEntryProp,
       })
       if (rejected.length > 0) {
         throw new PropRejectionError([...profanityRejected, ...rejected])

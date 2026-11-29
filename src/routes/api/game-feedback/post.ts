@@ -3,6 +3,7 @@ import { APIKeyScope } from '../../../entities/api-key.js'
 import GameFeedback from '../../../entities/game-feedback.js'
 import { buildErrorResponse } from '../../../lib/errors/buildErrorResponse.js'
 import { PropRejectionError } from '../../../lib/errors/propRejectionError.js'
+import { PropScope } from '../../../lib/props/propLimits.js'
 import { hardSanitiseProps } from '../../../lib/props/sanitiseProps.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { playerAliasHeaders } from '../../../lib/validation/playerHeadersSchema.js'
@@ -43,7 +44,10 @@ export const postRoute = apiRoute({
 
     if (props) {
       try {
-        const { accepted, rejected } = hardSanitiseProps({ props })
+        const { accepted, rejected } = hardSanitiseProps({
+          props,
+          scope: PropScope.GameFeedbackProp,
+        })
         if (rejected.length > 0) {
           throw new PropRejectionError(rejected)
         }

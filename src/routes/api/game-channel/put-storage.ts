@@ -7,10 +7,10 @@ import GameChannel from '../../../entities/game-channel.js'
 import PlayerAlias from '../../../entities/player-alias.js'
 import { withRedisLock } from '../../../lib/perf/redisLock.js'
 import { filterProfaneProps } from '../../../lib/props/filterProfaneProps.js'
+import { maxArrayLength, PropScope } from '../../../lib/props/propLimits.js'
 import {
   applyReservedKeyRule,
   isArrayKey,
-  MAX_ARRAY_LENGTH,
   sanitiseProps,
   testPropSize,
 } from '../../../lib/props/sanitiseProps.js'
@@ -54,7 +54,7 @@ function processScalars(
       continue
     }
 
-    const sizeRejection = testPropSize({ key, value })
+    const sizeRejection = testPropSize({ key, value, scope: PropScope.GameChannelStorageProp })
     if (sizeRejection) {
       rejectedProps.push(sizeRejection)
       continue
@@ -90,25 +90,30 @@ function processArrays(
   for (const [key, values] of newArrayMap.entries()) {
     const nonNullValues = [...new Set(values.filter((v): v is string => v !== null))]
 
-    const keySizeRejection = testPropSize({ key, value: null })
+    const keySizeRejection = testPropSize({
+      key,
+      value: null,
+      scope: PropScope.GameChannelStorageProp,
+    })
     if (keySizeRejection) {
       rejectedProps.push(keySizeRejection)
       continue
     }
 
     const valueSizeRejection = nonNullValues
-      .map((v) => testPropSize({ key, value: v }))
+      .map((v) => testPropSize({ key, value: v, scope: PropScope.GameChannelStorageProp }))
       .find(Boolean)
     if (valueSizeRejection) {
       rejectedProps.push(valueSizeRejection)
       continue
     }
 
-    if (nonNullValues.length > MAX_ARRAY_LENGTH) {
+    const arrayLimit = maxArrayLength()
+    if (nonNullValues.length > arrayLimit) {
       rejectedProps.push({
         key,
         error: 'PROP_ARRAY_TOO_LONG',
-        message: `Prop array length (${nonNullValues.length}) for key '${key}' exceeds ${MAX_ARRAY_LENGTH} items`,
+        message: `Prop array length (${nonNullValues.length}) for key '${key}' exceeds ${arrayLimit} items`,
       })
       continue
     }

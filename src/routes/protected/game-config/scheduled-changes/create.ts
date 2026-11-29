@@ -1,10 +1,11 @@
 import { EntityManager } from '@mikro-orm/mysql'
 import AdminAPIKey from '../../../../entities/admin-api-key.js'
 import { GameActivityType } from '../../../../entities/game-activity.js'
-import Game, { MAX_LIVE_CONFIG_VALUE_LENGTH } from '../../../../entities/game.js'
+import Game from '../../../../entities/game.js'
 import ScheduledGameConfigChange from '../../../../entities/scheduled-game-config-change.js'
 import User, { UserType } from '../../../../entities/user.js'
 import createGameActivity from '../../../../lib/logging/createGameActivity.js'
+import { PropScope } from '../../../../lib/props/propLimits.js'
 import { applyPropsInOrder } from '../../../../lib/props/sanitiseProps.js'
 import { protectedRoute, withMiddleware } from '../../../../lib/routing/router.js'
 import { loadGame } from '../../../../middleware/game-middleware.js'
@@ -24,7 +25,7 @@ function validateChanges(game: Game, data: ScheduledGameConfigChangesData) {
   const { rejected } = applyPropsInOrder({
     prevProps: game.props,
     changes: orderedChanges,
-    valueLimit: MAX_LIVE_CONFIG_VALUE_LENGTH,
+    scope: PropScope.GameConfig,
   })
 
   return buildPropsError(rejected.flatMap((result) => result.reasons))

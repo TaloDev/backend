@@ -7,6 +7,7 @@ import User, { UserType } from '../../../entities/user.js'
 import createGameActivity from '../../../lib/logging/createGameActivity.js'
 import { withRedisLock } from '../../../lib/perf/redisLock.js'
 import { filterProfaneProps } from '../../../lib/props/filterProfaneProps.js'
+import { PropScope } from '../../../lib/props/propLimits.js'
 import { mergeAndSanitiseProps, sanitiseProps } from '../../../lib/props/sanitiseProps.js'
 import { protectedRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { updatePropsSchema } from '../../../lib/validation/propsSchema.js'
@@ -44,6 +45,7 @@ export async function updatePlayerHandler({
           const { accepted: sizeAccepted, rejected: sizeRejected } = mergeAndSanitiseProps({
             prevProps: lockedPlayer.props.getItems(),
             newProps: props,
+            scope: PropScope.PlayerProp,
           })
 
           if (lockedPlayer.game.blockPropsProfanity) {

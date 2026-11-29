@@ -1,5 +1,6 @@
 import { uniqWith } from 'lodash-es'
-import Prop, { MAX_KEY_LENGTH, MAX_VALUE_LENGTH } from '../../entities/prop.js'
+import Prop from '../../entities/prop.js'
+import { maxArrayLength, PropScope, propLimits } from './propLimits.js'
 
 export type PropRejectionReason =
   | 'PROP_KEY_TOO_LONG'
@@ -17,8 +18,6 @@ export type RejectedProp = {
 export type UnsanitisedProp = { key: string; value: string | null }
 
 type SanitisedProps = { accepted: Prop[]; rejected: RejectedProp[] }
-
-export const MAX_ARRAY_LENGTH = 1000
 
 export const RESERVED_PROP_KEY_MESSAGE =
   "Prop keys starting with 'META_' are reserved for internal systems, please use another key name"
@@ -99,11 +98,11 @@ export function applyReservedKeyRule({
 export function mergeAndSanitiseProps({
   prevProps,
   newProps,
-  valueLimit,
+  scope,
 }: {
   prevProps: Prop[]
   newProps: UnsanitisedProp[]
-  valueLimit?: number
+  scope: PropScope
 }): SanitisedProps {
   const { props: allowed, rejected: reservedRejected } = applyReservedKeyRule({
     props: newProps,
@@ -133,14 +132,15 @@ export function mergeAndSanitiseProps({
     return acc
   }, {})
 
+  const arrayLimit = maxArrayLength()
   const overLimitKeys = new Set<string>()
   for (const [key, count] of Object.entries(arrayKeyCounts)) {
-    if (count > MAX_ARRAY_LENGTH) {
+    if (count > arrayLimit) {
       overLimitKeys.add(key)
       rejected.push({
         key,
         error: 'PROP_ARRAY_TOO_LONG',
-        message: `Prop array length (${count}) for key '${key}' exceeds ${MAX_ARRAY_LENGTH} items`,
+        message: `Prop array length (${count}) for key '${key}' exceeds ${arrayLimit} items`,
       })
     }
   }
@@ -149,7 +149,7 @@ export function mergeAndSanitiseProps({
 
   const { accepted: hardAccepted, rejected: hardRejected } = hardSanitiseProps({
     props: [...mergedScalar, ...filteredMergedArray],
-    valueLimit,
+    scope,
     allowReservedKeys: true,
   })
 
@@ -161,11 +161,11 @@ export function mergeAndSanitiseProps({
 export function applyPropsInOrder<T extends UnsanitisedProp>({
   prevProps,
   changes,
-  valueLimit,
+  scope,
 }: {
   prevProps: Prop[]
   changes: T[]
-  valueLimit?: number
+  scope: PropScope
 }): {
   accepted: Prop[]
   applied: T[]
@@ -179,7 +179,7 @@ export function applyPropsInOrder<T extends UnsanitisedProp>({
     const result = mergeAndSanitiseProps({
       prevProps: accepted,
       newProps: [change],
-      valueLimit,
+      scope,
     })
 
     if (result.rejected.length > 0) {
@@ -224,26 +224,27 @@ export function sanitiseProps({
 export function testPropSize({
   key,
   value,
-  valueLimit,
+  scope,
 }: {
   key: string
   value: string | null
-  valueLimit?: number
+  scope: PropScope
 }): RejectedProp | null {
-  if (key.length > MAX_KEY_LENGTH) {
+  const limit = propLimits(scope)
+
+  if (key.length > limit.key) {
     return {
       key,
       error: 'PROP_KEY_TOO_LONG',
-      message: `Prop key length (${key.length}) exceeds ${MAX_KEY_LENGTH} characters`,
+      message: `Prop key length (${key.length}) exceeds ${limit.key} characters`,
     }
   }
 
-  const safeValueLimit = valueLimit || MAX_VALUE_LENGTH
-  if (value && value.length > safeValueLimit) {
+  if (value && value.length > limit.value) {
     return {
       key,
       error: 'PROP_VALUE_TOO_LONG',
-      message: `Prop value length (${value.length}) exceeds ${safeValueLimit} characters`,
+      message: `Prop value length (${value.length}) exceeds ${limit.value} characters`,
     }
   }
 
@@ -253,12 +254,12 @@ export function testPropSize({
 export function hardSanitiseProps({
   props,
   extraFilter,
-  valueLimit,
+  scope,
   allowReservedKeys = false,
 }: {
   props: UnsanitisedProp[]
   extraFilter?: (prop: UnsanitisedProp) => boolean
-  valueLimit?: number
+  scope: PropScope
   // integrations write META_ keys themselves
   allowReservedKeys?: boolean
 }): SanitisedProps {
@@ -271,7 +272,7 @@ export function hardSanitiseProps({
   const accepted: Prop[] = []
 
   sanitiseProps({ props: candidates, deleteNull: true, extraFilter }).forEach((prop) => {
-    const sizeRejection = testPropSize({ key: prop.key, value: prop.value, valueLimit })
+    const sizeRejection = testPropSize({ key: prop.key, value: prop.value, scope })
     if (sizeRejection) {
       rejected.push(sizeRejection)
     } else {

@@ -3,6 +3,9 @@ import { MAX_KEY_LENGTH, MAX_VALUE_LENGTH } from '../../entities/prop.js'
 
 export const MAX_LIVE_CONFIG_VALUE_LENGTH = 4096
 
+// text holds 65535 bytes, utf8mb4 costs up to 4 per character
+const TEXT_COLUMN_MAX_CHARS = Math.floor(65535 / 4)
+
 const DEFAULT_MAX_ARRAY_LENGTH = 1000
 
 // prop table names
@@ -13,6 +16,7 @@ export enum PropScope {
   GameChannelProp = 'game_channel_prop',
   GameChannelStorageProp = 'game_channel_storage_prop',
   PlayerAliasSubscriptionProp = 'player_alias_subscription_prop',
+  ScheduledGameConfigChange = 'scheduled_game_config_change',
   GameConfig = 'game_config',
   EventProp = 'event_prop',
 }
@@ -29,6 +33,13 @@ const columnWidths = new Map<PropScope, ColumnWidths>()
 export function maxArrayLength(): number {
   const limit = Number(process.env.PROP_MAX_ARRAY_LENGTH)
   return Number.isInteger(limit) && limit > 0 ? limit : DEFAULT_MAX_ARRAY_LENGTH
+}
+
+// the scheduled change copies a config value into a text column, so that is the ceiling
+export function maxLiveConfigValueLength(): number {
+  const limit = Number(process.env.PROP_MAX_LIVE_CONFIG_VALUE_LENGTH)
+  const valid = Number.isInteger(limit) && limit > 0 ? limit : MAX_LIVE_CONFIG_VALUE_LENGTH
+  return Math.min(valid, TEXT_COLUMN_MAX_CHARS)
 }
 
 export async function resolvePropLimits(em: EntityManager) {
@@ -63,7 +74,10 @@ export async function resolvePropLimits(em: EntityManager) {
 
 export function propLimits(scope: PropScope): PropLimit {
   if (scope === PropScope.GameConfig) {
-    return { key: MAX_KEY_LENGTH, value: MAX_LIVE_CONFIG_VALUE_LENGTH }
+    return {
+      key: columnWidths.get(PropScope.ScheduledGameConfigChange)?.key ?? MAX_KEY_LENGTH,
+      value: maxLiveConfigValueLength(),
+    }
   }
 
   // event META_ props are copied onto player props, so they share that column

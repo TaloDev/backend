@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/mysql'
-import { MAX_KEY_LENGTH } from '../../../src/entities/prop.js'
 import {
   maxArrayLength,
+  maxLiveConfigValueLength,
   MAX_LIVE_CONFIG_VALUE_LENGTH,
   PropScope,
   propLimits,
@@ -48,6 +48,22 @@ describe('maxArrayLength', () => {
   })
 })
 
+describe('maxLiveConfigValueLength', () => {
+  it.each([
+    [undefined, MAX_LIVE_CONFIG_VALUE_LENGTH],
+    ['', MAX_LIVE_CONFIG_VALUE_LENGTH],
+    ['0', MAX_LIVE_CONFIG_VALUE_LENGTH],
+    ['-5', MAX_LIVE_CONFIG_VALUE_LENGTH],
+    ['1.5', MAX_LIVE_CONFIG_VALUE_LENGTH],
+    ['wide', MAX_LIVE_CONFIG_VALUE_LENGTH],
+    ['8000', 8000],
+    ['99999', 16383],
+  ])('reads %s as %i', (value, expected) => {
+    vi.stubEnv('PROP_MAX_LIVE_CONFIG_VALUE_LENGTH', value)
+    expect(maxLiveConfigValueLength()).toBe(expected)
+  })
+})
+
 describe('propLimits', () => {
   it('reads the limit of a prop table from its column widths', async () => {
     await resolvePropLimits(fakeEntityManager())
@@ -64,11 +80,16 @@ describe('propLimits', () => {
     expect(propLimits(PropScope.EventProp)).toEqual(propLimits(PropScope.PlayerProp))
   })
 
-  it('keeps the live config limit', () => {
-    expect(propLimits(PropScope.GameConfig)).toEqual({
-      key: MAX_KEY_LENGTH,
-      value: MAX_LIVE_CONFIG_VALUE_LENGTH,
-    })
+  it('reads the live config key limit from the scheduled change column', async () => {
+    await resolvePropLimits(fakeEntityManager())
+
+    expect(propLimits(PropScope.GameConfig).key).toBe(FAKE_COLUMN_WIDTH)
+  })
+
+  it('keeps the live config value limit out of the schema', async () => {
+    await resolvePropLimits(fakeEntityManager())
+
+    expect(propLimits(PropScope.GameConfig).value).toBe(MAX_LIVE_CONFIG_VALUE_LENGTH)
   })
 
   it('throws when a prop table has no columns', async () => {

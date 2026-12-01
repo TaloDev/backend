@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/mysql'
+import { MAX_KEY_LENGTH, MAX_VALUE_LENGTH } from '../../../src/entities/prop.js'
 import {
   maxArrayLength,
   maxLiveConfigValueLength,
@@ -12,13 +13,13 @@ import {
 const FAKE_COLUMN_WIDTH = 77
 
 // gives fake column widths to each table
-function fakeEntityManager() {
+function fakeEntityManager(width: number | null = FAKE_COLUMN_WIDTH) {
   return {
     getConnection: () => ({
       execute: async (_sql: string, tables: string[]) =>
         tables.flatMap((tbl) => [
-          { tbl, col: 'key', width: FAKE_COLUMN_WIDTH },
-          { tbl, col: 'value', width: FAKE_COLUMN_WIDTH },
+          { tbl, col: 'key', width },
+          { tbl, col: 'value', width },
         ]),
     }),
   } as unknown as EntityManager
@@ -90,6 +91,17 @@ describe('propLimits', () => {
     await resolvePropLimits(fakeEntityManager())
 
     expect(propLimits(PropScope.GameConfig).value).toBe(MAX_LIVE_CONFIG_VALUE_LENGTH)
+  })
+
+  it('falls back to the prop constants when the column has no width', async () => {
+    // text columns report no character maximum length
+    await resolvePropLimits(fakeEntityManager(null))
+
+    expect(propLimits(PropScope.PlayerProp)).toEqual({
+      key: MAX_KEY_LENGTH,
+      value: MAX_VALUE_LENGTH,
+    })
+    expect(propLimits(PropScope.GameConfig).key).toBe(MAX_KEY_LENGTH)
   })
 
   it('throws when a prop table has no columns', async () => {

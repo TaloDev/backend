@@ -25,6 +25,7 @@ export const responses = [
   'v1.player-relationships.subscription-created',
   'v1.player-relationships.subscription-confirmed',
   'v1.player-relationships.subscription-deleted',
+  'v1.player-relationships.subscription-declined',
 ] as const
 
 export type SocketMessageResponse = (typeof responses)[number]

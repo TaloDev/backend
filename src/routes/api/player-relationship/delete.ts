@@ -28,7 +28,7 @@ export const deleteRoute = apiRoute({
 
     const subscription = await em.repo(PlayerAliasSubscription).findOne({
       id,
-      subscriber: currentAlias,
+      $or: [{ subscriber: currentAlias }, { subscribedTo: currentAlias }],
     })
 
     if (!subscription) {
@@ -38,6 +38,8 @@ export const deleteRoute = apiRoute({
     const subscribedToId = subscription.subscribedTo.id
     const subscriberId = subscription.subscriber.id
     const isBidirectional = subscription.relationshipType === RelationshipType.BIDIRECTIONAL
+    // declining if the current player has an unconfirmed subscription request
+    const isDeclining = subscriberId !== currentAlias.id && !subscription.confirmed
 
     const reciprocalSubscription = isBidirectional
       ? await em.repo(PlayerAliasSubscription).findOne({
@@ -51,6 +53,23 @@ export const deleteRoute = apiRoute({
       em.remove(reciprocalSubscription)
     }
     await em.flush()
+
+    if (isDeclining) {
+      // only the request sender needs to know, the receiver knows they declined it
+      const senderConns = ctx.wss.findConnections((conn) => {
+        return (
+          conn.hasScope(APIKeyScope.READ_PLAYER_RELATIONSHIPS) &&
+          conn.playerAliasId === subscriberId
+        )
+      })
+      sendMessages(senderConns, 'v1.player-relationships.subscription-declined', {
+        subscription,
+      })
+
+      return {
+        status: 204,
+      }
+    }
 
     // notify both parties with a single message containing both subscriptions
     const conns = ctx.wss.findConnections((conn) => {

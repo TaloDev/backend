@@ -3,6 +3,7 @@ import assert from 'node:assert'
 import request from 'supertest'
 import { APIKeyScope } from '../../../../src/entities/api-key.js'
 import GameChannelStorageProp from '../../../../src/entities/game-channel-storage-prop.js'
+import { maxArrayLength } from '../../../../src/lib/props/propLimits.js'
 import GameChannelFactory from '../../../fixtures/GameChannelFactory.js'
 import GameChannelStoragePropFactory from '../../../fixtures/GameChannelStoragePropFactory.js'
 import PlayerFactory from '../../../fixtures/PlayerFactory.js'
@@ -667,7 +668,10 @@ describe('Game channel API - update storage', () => {
     const res = await request(app)
       .put(`/v1/game-channels/${channel.id}/storage`)
       .send({
-        props: Array.from({ length: 1001 }, (_, i) => ({ key: 'items[]', value: String(i) })),
+        props: Array.from({ length: maxArrayLength() + 1 }, (_, i) => ({
+          key: 'items[]',
+          value: String(i),
+        })),
       })
       .auth(token, { type: 'bearer' })
       .set('x-talo-alias', String(player.aliases[0].id))

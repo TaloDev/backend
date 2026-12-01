@@ -6,6 +6,7 @@ import PlayerAlias from '../../entities/player-alias.js'
 import Player from '../../entities/player.js'
 import checkScope from '../../policies/checkScope.js'
 import { checkPricingPlanPlayerLimit } from '../billing/checkPricingPlanPlayerLimit.js'
+import { PropScope } from '../props/propLimits.js'
 import { hardSanitiseProps } from '../props/sanitiseProps.js'
 
 export type CreatePlayerInput = {
@@ -74,7 +75,11 @@ export async function createPlayer(em: EntityManager, game: Game, input: CreateP
   }
 
   if (props) {
-    const { accepted, rejected } = hardSanitiseProps({ props, allowReservedKeys: true })
+    const { accepted, rejected } = hardSanitiseProps({
+      props,
+      scope: PropScope.PlayerProp,
+      allowReservedKeys: true,
+    })
     if (rejected.length > 0) {
       throw new PlayerCreationError({
         statusCode: 400,

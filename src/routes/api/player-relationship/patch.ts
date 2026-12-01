@@ -4,6 +4,7 @@ import { buildErrorResponse } from '../../../lib/errors/buildErrorResponse.js'
 import { PropRejectionError } from '../../../lib/errors/propRejectionError.js'
 import { withRedisLock } from '../../../lib/perf/redisLock.js'
 import { filterProfaneProps } from '../../../lib/props/filterProfaneProps.js'
+import { PropScope } from '../../../lib/props/propLimits.js'
 import { mergeAndSanitiseProps } from '../../../lib/props/sanitiseProps.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { numericStringSchema } from '../../../lib/validation/numericStringSchema.js'
@@ -62,6 +63,7 @@ export const patchRoute = apiRoute({
             const { accepted: sizeAccepted, rejected: sizeRejected } = mergeAndSanitiseProps({
               prevProps: lockedSubscription.props.getItems(),
               newProps: props,
+              scope: PropScope.PlayerAliasSubscriptionProp,
             })
 
             const { accepted, rejected: profanityRejected } = filterProfaneProps(

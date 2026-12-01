@@ -7,6 +7,7 @@ import { formatDateForClickHouse } from '../lib/clickhouse/formatDateTime.js'
 import { readEventProps } from '../lib/clickhouse/readEventProps.js'
 import { PropRejectionError } from '../lib/errors/propRejectionError.js'
 import { clearCachePattern } from '../lib/perf/clearCachePattern.js'
+import { PropScope } from '../lib/props/propLimits.js'
 import { hardSanitiseProps } from '../lib/props/sanitiseProps.js'
 import Game from './game.js'
 import PlayerAlias from './player-alias.js'
@@ -113,6 +114,7 @@ export default class Event extends ClickHouseEntity<ClickHouseEvent, [string, Ga
   setProps(props: Prop[]) {
     const { accepted, rejected } = hardSanitiseProps({
       props,
+      scope: PropScope.EventProp,
       allowReservedKeys: true,
       extraFilter: (prop) => {
         return !prop.key.startsWith('META_') || eventMetaProps.includes(prop.key)

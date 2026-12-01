@@ -18,8 +18,6 @@ import Organisation from './organisation.js'
 import Player from './player.js'
 import Prop from './prop.js'
 
-export const MAX_LIVE_CONFIG_VALUE_LENGTH = 4096
-
 @Entity()
 export default class Game {
   @PrimaryKey()

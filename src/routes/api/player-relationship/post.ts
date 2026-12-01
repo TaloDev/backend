@@ -4,6 +4,7 @@ import PlayerAlias from '../../../entities/player-alias.js'
 import { buildErrorResponse } from '../../../lib/errors/buildErrorResponse.js'
 import { PropRejectionError } from '../../../lib/errors/propRejectionError.js'
 import { filterProfaneProps } from '../../../lib/props/filterProfaneProps.js'
+import { PropScope } from '../../../lib/props/propLimits.js'
 import { hardSanitiseProps } from '../../../lib/props/sanitiseProps.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { playerAliasHeaders } from '../../../lib/validation/playerHeadersSchema.js'
@@ -57,7 +58,10 @@ export const postRoute = apiRoute({
       return ctx.throw(400, 'Subscription already exists')
     }
 
-    const { accepted: sizeAccepted, rejected: sizeRejected } = hardSanitiseProps({ props })
+    const { accepted: sizeAccepted, rejected: sizeRejected } = hardSanitiseProps({
+      props,
+      scope: PropScope.PlayerAliasSubscriptionProp,
+    })
 
     const { accepted, rejected: profanityRejected } = filterProfaneProps(
       sizeAccepted,

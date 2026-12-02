@@ -1,13 +1,40 @@
-import { generateCode, normaliseCode } from '../../../src/lib/auth/code.js'
+import {
+  generateAlphanumericCode,
+  generateNumericCode,
+  generatePlayerAuthCode,
+  normaliseCode,
+} from '../../../src/lib/auth/code.js'
 
-describe('generateCode', () => {
+const ALPHANUMERIC_CODE_PATTERN = /^[0-9ABCDEFGHJKMNPQRTUVWXY]{6}$/
+const NUMERIC_CODE_PATTERN = /^\d{6}$/
+
+describe('generateAlphanumericCode', () => {
   it('should always return exactly 6 characters from the alphabet', () => {
-    const codes = Array.from({ length: 1000 }).map(() => generateCode())
+    const codes = Array.from({ length: 1000 }).map(() => generateAlphanumericCode())
 
     for (const code of codes) {
-      expect(code).toHaveLength(6)
-      expect(code).toMatch(/^[0-9ABCDEFGHJKMNPQRTUVWXY]+$/)
+      expect(code).toMatch(ALPHANUMERIC_CODE_PATTERN)
     }
+  })
+})
+
+describe('generateNumericCode', () => {
+  it('should always return exactly 6 digits', () => {
+    const codes = Array.from({ length: 1000 }).map(() => generateNumericCode())
+
+    for (const code of codes) {
+      expect(code).toMatch(NUMERIC_CODE_PATTERN)
+    }
+  })
+})
+
+describe('generatePlayerAuthCode', () => {
+  it('should generate an alphanumeric code when alphanumeric codes are enabled', () => {
+    expect(generatePlayerAuthCode(true)).toMatch(ALPHANUMERIC_CODE_PATTERN)
+  })
+
+  it('should generate a numeric code when alphanumeric codes are disabled', () => {
+    expect(generatePlayerAuthCode(false)).toMatch(NUMERIC_CODE_PATTERN)
   })
 })
 

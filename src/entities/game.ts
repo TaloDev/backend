@@ -72,6 +72,9 @@ export default class Game {
   playerAuthActivityEnrichment: boolean = false
 
   @Property()
+  playerAuthAlphanumericCodes: boolean = true
+
+  @Property()
   switcherOrder: number = 0
 
   @Property()

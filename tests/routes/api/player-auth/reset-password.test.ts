@@ -26,7 +26,7 @@ describe('Player auth API - reset password', () => {
 
     await em.persist(player).flush()
 
-    await storePasswordResetCode(redis, apiKey, alias.id, 'AB12CD')
+    await storePasswordResetCode({ redis, key: apiKey, alias, code: 'AB12CD' })
 
     await request(app)
       .post('/v1/players/auth/reset_password')
@@ -261,7 +261,7 @@ describe('Player auth API - reset password', () => {
 
     await em.persist(player).flush()
 
-    await storePasswordResetCode(redis, apiKey, alias.id, '123456')
+    await storePasswordResetCode({ redis, key: apiKey, alias, code: '123456' })
 
     await request(app)
       .post('/v1/players/auth/reset_password')
@@ -283,7 +283,7 @@ describe('Player auth API - reset password', () => {
 
     await em.persist(player).flush()
 
-    await storePasswordResetCode(redis, apiKey, alias.id, '123456')
+    await storePasswordResetCode({ redis, key: apiKey, alias, code: '123456' })
 
     const res = await request(app)
       .post('/v1/players/auth/reset_password')
@@ -310,7 +310,7 @@ describe('Player auth API - reset password', () => {
 
     const alias = player.aliases[0]
 
-    await storePasswordResetCode(redis, apiKey, alias.id, '123456')
+    await storePasswordResetCode({ redis, key: apiKey, alias, code: '123456' })
 
     const res = await request(app)
       .post('/v1/players/auth/reset_password')
@@ -322,5 +322,38 @@ describe('Player auth API - reset password', () => {
       message: 'This code is either invalid or has expired',
       errorCode: 'PASSWORD_RESET_CODE_INVALID',
     })
+  })
+
+  it('should not store a reset code that another alias already holds', async () => {
+    const [apiKey] = await createAPIKeyAndToken([])
+
+    const player = await new PlayerFactory([apiKey.game]).withTaloAlias().one()
+    const otherPlayer = await new PlayerFactory([apiKey.game]).withTaloAlias().one()
+
+    await em.persist([player, otherPlayer]).flush()
+
+    expect(
+      await storePasswordResetCode({
+        redis,
+        key: apiKey,
+        alias: player.aliases[0],
+        code: '123456',
+      }),
+    ).toBe(true)
+    expect(
+      await storePasswordResetCode({
+        redis,
+        key: apiKey,
+        alias: otherPlayer.aliases[0],
+        code: '123456',
+      }),
+    ).toBe(false)
+
+    expect(await redis.get(getRedisPasswordResetKey(apiKey, '123456'))).toBe(
+      String(player.aliases[0].id),
+    )
+    expect(
+      await redis.get(getRedisPasswordResetAliasKey(apiKey, otherPlayer.aliases[0].id)),
+    ).toBeNull()
   })
 })

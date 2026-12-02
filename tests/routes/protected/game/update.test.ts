@@ -402,6 +402,24 @@ describe('Game - update', () => {
   )
 
   it.each(userPermissionProvider())(
+    'should update playerAuthAlphanumericCodes for a %s user',
+    async (statusCode, _, type) => {
+      const [organisation, game] = await createOrganisationAndGame()
+      const [token] = await createUserAndToken({ type }, organisation)
+
+      await request(app)
+        .patch(`/games/${game.id}`)
+        .send({ playerAuthAlphanumericCodes: false })
+        .auth(token, { type: 'bearer' })
+        .expect(statusCode)
+
+      if (statusCode === 200) {
+        expect((await em.refreshOrFail(game)).playerAuthAlphanumericCodes).toBe(false)
+      }
+    },
+  )
+
+  it.each(userPermissionProvider())(
     'should update switcherHidden for a %s user',
     async (statusCode, _, type) => {
       const [organisation, game] = await createOrganisationAndGame()

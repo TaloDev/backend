@@ -8,6 +8,7 @@ import { buildErrorResponse } from '../../../lib/errors/buildErrorResponse.js'
 import { PropRejectionError } from '../../../lib/errors/propRejectionError.js'
 import createGameActivity from '../../../lib/logging/createGameActivity.js'
 import { filterProfaneProps } from '../../../lib/props/filterProfaneProps.js'
+import { PropScope } from '../../../lib/props/propLimits.js'
 import { mergeAndSanitiseProps } from '../../../lib/props/sanitiseProps.js'
 import { protectedRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { loadGame } from '../../../middleware/game-middleware.js'
@@ -56,6 +57,7 @@ export async function updateChannelHandler({
       const { accepted: sizeAccepted, rejected: sizeRejected } = mergeAndSanitiseProps({
         prevProps: channel.props.getItems(),
         newProps: props,
+        scope: PropScope.GameChannelProp,
       })
 
       if (channel.game.blockPropsProfanity) {

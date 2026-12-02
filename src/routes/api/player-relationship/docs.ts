@@ -390,5 +390,6 @@ export const patchDocs = {
 } satisfies RouteDocs
 
 export const deleteDocs = {
-  description: 'Delete a subscription (unsubscribe from a player)',
+  description:
+    'Delete a subscription from either side of the relationship. This declines a pending request or ends a confirmed relationship.',
 } satisfies RouteDocs

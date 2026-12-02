@@ -1413,6 +1413,23 @@
           "enumItems": [],
           "mappedType": "boolean"
         },
+        "player_auth_alphanumeric_codes": {
+          "name": "player_auth_alphanumeric_codes",
+          "type": "tinyint(1)",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "true",
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
         "props": {
           "name": "props",
           "type": "json",

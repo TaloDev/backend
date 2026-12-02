@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/mysql'
 import { setupKoaErrorHandler } from '@sentry/node'
 import Koa from 'koa'
 import createClickHouseClient from '../lib/clickhouse/createClient.js'
+import { resolvePropLimits } from '../lib/props/propLimits.js'
 import { runClickHouseMigrations } from '../migrations/clickhouse/index.js'
 import { setupGlobalQueues } from './global-queues.js'
 import { getMikroORM } from './mikro-orm.config.js'
@@ -17,6 +18,8 @@ export async function initProviders(app: Koa, isTest: boolean) {
       const migrator = orm.migrator
       await migrator.up()
     }
+
+    await resolvePropLimits(app.context.em)
   } catch (err) {
     console.error(err)
     process.exit(1)

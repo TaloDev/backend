@@ -54,24 +54,38 @@ export function getRedisPasswordResetAliasKey(key: APIKey, aliasId: number) {
 }
 
 // the alias key holds the code, so each request replaces the previous code
-export async function storePasswordResetCode(
-  redis: Redis,
-  key: APIKey,
-  aliasId: number,
-  code: string,
-) {
+// returns false if another alias holds this code
+export async function storePasswordResetCode({
+  redis,
+  key,
+  alias,
+  code,
+}: {
+  redis: Redis
+  key: APIKey
+  alias: PlayerAlias
+  code: string
+}): Promise<boolean> {
+  const stored = await redis.set(
+    getRedisPasswordResetKey(key, code),
+    alias.id,
+    'EX',
+    PASSWORD_RESET_CODE_TTL_SECONDS,
+    'NX',
+  )
+
+  if (!stored) {
+    return false
+  }
+
   await redis.set(
-    getRedisPasswordResetAliasKey(key, aliasId),
+    getRedisPasswordResetAliasKey(key, alias.id),
     code,
     'EX',
     PASSWORD_RESET_CODE_TTL_SECONDS,
   )
-  await redis.set(
-    getRedisPasswordResetKey(key, code),
-    aliasId,
-    'EX',
-    PASSWORD_RESET_CODE_TTL_SECONDS,
-  )
+
+  return true
 }
 
 export function createPlayerAuthActivity(

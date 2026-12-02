@@ -18,8 +18,6 @@ import Organisation from './organisation.js'
 import Player from './player.js'
 import Prop from './prop.js'
 
-export const MAX_LIVE_CONFIG_VALUE_LENGTH = 4096
-
 @Entity()
 export default class Game {
   @PrimaryKey()
@@ -72,6 +70,9 @@ export default class Game {
 
   @Property()
   playerAuthActivityEnrichment: boolean = false
+
+  @Property()
+  playerAuthAlphanumericCodes: boolean = true
 
   @Property()
   switcherOrder: number = 0

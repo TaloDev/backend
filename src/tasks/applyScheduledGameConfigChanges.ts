@@ -2,9 +2,10 @@ import { EntityManager } from '@mikro-orm/mysql'
 import type Socket from '../socket/index.js'
 import { getMikroORM } from '../config/mikro-orm.config.js'
 import { GameActivityType } from '../entities/game-activity.js'
-import Game, { MAX_LIVE_CONFIG_VALUE_LENGTH } from '../entities/game.js'
+import Game from '../entities/game.js'
 import ScheduledGameConfigChange from '../entities/scheduled-game-config-change.js'
 import createGameActivity from '../lib/logging/createGameActivity.js'
+import { PropScope } from '../lib/props/propLimits.js'
 import { applyPropsInOrder } from '../lib/props/sanitiseProps.js'
 import { getSocketInstance } from '../socket/socketRegistry.js'
 
@@ -24,7 +25,7 @@ async function applyGameChanges({
   const { accepted, applied, rejected } = applyPropsInOrder({
     prevProps: game.props,
     changes,
-    valueLimit: MAX_LIVE_CONFIG_VALUE_LENGTH,
+    scope: PropScope.GameConfig,
   })
 
   for (const { change, reasons } of rejected) {

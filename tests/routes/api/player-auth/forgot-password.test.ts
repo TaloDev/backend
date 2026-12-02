@@ -36,6 +36,9 @@ describe('Player auth API - forgot password', () => {
       .expect(204)
 
     expect(await redis.keys(`${getPasswordResetPrefix(apiKey)}*`)).toHaveLength(1)
+    expect(await redis.get(getRedisPasswordResetAliasKey(apiKey, player.aliases[0].id))).toMatch(
+      /^[0-9ABCDEFGHJKMNPQRTUVWXY]{6}$/,
+    )
     expect(sendMock).toHaveBeenCalledOnce()
 
     const activity = await em.repo(PlayerAuthActivity).findOne({
@@ -43,6 +46,28 @@ describe('Player auth API - forgot password', () => {
       player: player.id,
     })
     expect(activity).not.toBeNull()
+  })
+
+  it('should send a numeric reset code when alphanumeric codes are disabled', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.WRITE_PLAYERS,
+    ])
+
+    const player = await new PlayerFactory([apiKey.game]).withTaloAlias().one()
+
+    apiKey.game.playerAuthAlphanumericCodes = false
+    await em.persist(player).flush()
+
+    await request(app)
+      .post('/v1/players/auth/forgot_password')
+      .send({ email: player.auth!.email })
+      .auth(token, { type: 'bearer' })
+      .expect(204)
+
+    expect(await redis.get(getRedisPasswordResetAliasKey(apiKey, player.aliases[0].id))).toMatch(
+      /^\d{6}$/,
+    )
   })
 
   it('should not send a reset code if the the api key does not have the correct scopes', async () => {

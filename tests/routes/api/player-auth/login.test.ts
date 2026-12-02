@@ -184,8 +184,8 @@ describe('Player auth API - login', () => {
       verificationRequired: true,
     })
 
-    expect(await redis.get(`player-auth:${apiKey.game.id}:verification:${alias.id}`)).toHaveLength(
-      6,
+    expect(await redis.get(`player-auth:${apiKey.game.id}:verification:${alias.id}`)).toMatch(
+      /^[0-9ABCDEFGHJKMNPQRTUVWXY]{6}$/,
     )
     expect(sendMock).toHaveBeenCalledOnce()
 
@@ -194,6 +194,40 @@ describe('Player auth API - login', () => {
       player: player.id,
     })
     expect(activity).not.toBeNull()
+  })
+
+  it('should send a numeric verification code when alphanumeric codes are disabled', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.WRITE_PLAYERS,
+    ])
+
+    const player = await new PlayerFactory([apiKey.game])
+      .withTaloAlias()
+      .state(async () => ({
+        auth: await new PlayerAuthFactory()
+          .state(async () => ({
+            password: await bcrypt.hash('password', 10),
+            email: 'boz@mail.com',
+            verificationEnabled: true,
+          }))
+          .one(),
+      }))
+      .one()
+    const alias = player.aliases[0]
+
+    apiKey.game.playerAuthAlphanumericCodes = false
+    await em.persist(player).flush()
+
+    await request(app)
+      .post('/v1/players/auth/login')
+      .send({ identifier: alias.identifier, password: 'password' })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    expect(await redis.get(`player-auth:${apiKey.game.id}:verification:${alias.id}`)).toMatch(
+      /^\d{6}$/,
+    )
   })
 
   it('should login successfully when identifier has whitespace', async () => {

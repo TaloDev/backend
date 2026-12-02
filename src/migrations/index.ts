@@ -98,6 +98,7 @@ import { PlayerGameIdDevBuildIndex } from './20261028192332PlayerGameIdDevBuildI
 import { AddPlayerClaimKey } from './20261101111557AddPlayerClaimKey.js'
 import { AddNameToAPIKeys } from './20261104104321AddNameToAPIKeys.js'
 import { AddGameSwitcherPreferences } from './20261104215250AddGameSwitcherPreferences.js'
+import { AddPlayerAuthAlphanumericCodesColumn } from './20261202210112AddPlayerAuthAlphanumericCodesColumn.js'
 
 export default [
   InitialMigration,
@@ -200,4 +201,5 @@ export default [
   AddPlayerClaimKey,
   AddNameToAPIKeys,
   AddGameSwitcherPreferences,
+  AddPlayerAuthAlphanumericCodesColumn,
 ]

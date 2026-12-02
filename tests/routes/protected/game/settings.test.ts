@@ -38,6 +38,7 @@ describe('Game - settings', () => {
           logoUrl: 'https://example.com/logo.png',
           displayNamePropKey: 'playerChosenName',
           playerAuthActivityEnrichment: false,
+          playerAuthAlphanumericCodes: true,
           gameToken: expect.any(String),
         })
       }

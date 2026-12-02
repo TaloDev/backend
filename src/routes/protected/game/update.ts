@@ -35,6 +35,7 @@ export const updateRoute = protectedRoute({
       displayNamePropKey: z.string().nullable().optional(),
       logoUrl: z.string().nullable().optional(),
       playerAuthActivityEnrichment: z.boolean().optional(),
+      playerAuthAlphanumericCodes: z.boolean().optional(),
       switcherHidden: z.boolean().optional(),
     }),
   }),
@@ -53,6 +54,7 @@ export const updateRoute = protectedRoute({
       displayNamePropKey,
       logoUrl,
       playerAuthActivityEnrichment,
+      playerAuthAlphanumericCodes,
       switcherHidden,
     } = ctx.state.validated.body
 
@@ -121,6 +123,10 @@ export const updateRoute = protectedRoute({
       throwUnlessOwner(ctx)
       settingsToUpdate.playerAuthActivityEnrichment = playerAuthActivityEnrichment
     }
+    if (typeof playerAuthAlphanumericCodes === 'boolean') {
+      throwUnlessOwner(ctx)
+      settingsToUpdate.playerAuthAlphanumericCodes = playerAuthAlphanumericCodes
+    }
     if (typeof switcherHidden === 'boolean') {
       throwUnlessOwner(ctx)
       settingsToUpdate.switcherHidden = switcherHidden
@@ -138,6 +144,7 @@ export const updateRoute = protectedRoute({
       'website',
       'logoUrl',
       'playerAuthActivityEnrichment',
+      'playerAuthAlphanumericCodes',
       'switcherHidden',
     ])
 

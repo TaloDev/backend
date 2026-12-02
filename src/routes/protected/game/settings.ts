@@ -24,6 +24,7 @@ export const settingsRoute = protectedRoute({
           website: game.website,
           logoUrl: game.logoUrl,
           playerAuthActivityEnrichment: game.playerAuthActivityEnrichment,
+          playerAuthAlphanumericCodes: game.playerAuthAlphanumericCodes,
           gameToken: game.getToken(),
         },
       },

@@ -4,7 +4,7 @@ import { APIKeyScope } from '../../../entities/api-key.js'
 import { PlayerAliasService } from '../../../entities/player-alias.js'
 import { PlayerAuthActivityType } from '../../../entities/player-auth-activity.js'
 import PlayerAuth from '../../../entities/player-auth.js'
-import { generateCode } from '../../../lib/auth/code.js'
+import { generatePlayerAuthCode } from '../../../lib/auth/code.js'
 import queueEmail from '../../../lib/messaging/queueEmail.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { requireScopes } from '../../../middleware/policy-middleware.js'
@@ -49,8 +49,12 @@ export const forgotPasswordRoute = apiRoute({
       )
 
       if (alias) {
-        const code = generateCode()
-        await storePasswordResetCode(redis, key, alias.id, code)
+        let code: string
+
+        do {
+          code = generatePlayerAuthCode(alias.player.game.playerAuthAlphanumericCodes)
+        } while (!(await storePasswordResetCode({ redis, key, alias, code })))
+
         await queueEmail(getGlobalQueue('email'), new PlayerAuthResetPassword(alias, code))
 
         createPlayerAuthActivity(ctx, playerAuth.player, {

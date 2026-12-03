@@ -11,6 +11,7 @@ if (process.env.NODE_ENV !== 'test') {
   initSentry({
     dsn: process.env.SENTRY_DSN,
     environment: process.env.SENTRY_ENV,
+    release: process.env.SENTRY_RELEASE,
     maxValueLength: 4096,
     skipOpenTelemetrySetup: true,
     beforeSend: scrubEvent,

@@ -30,6 +30,8 @@ RUN pnpm build
 
 FROM base AS prod
 ENV NODE_ENV=production
+ARG SENTRY_RELEASE
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
 RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm \
   pnpm install --store-dir /var/cache/pnpm --frozen-lockfile --prod
 COPY --from=build /usr/backend/dist .

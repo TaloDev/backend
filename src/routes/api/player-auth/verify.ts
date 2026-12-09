@@ -64,8 +64,6 @@ export async function verifyHandler({
     }
   }
 
-  await redis.del(getRedisAuthKey(alias))
-
   const { sessionToken, refreshToken } = await sessionBuilder(alias, withRefresh)
   const socketToken = selfService ? undefined : await alias.createSocketToken(redis)
 
@@ -79,6 +77,9 @@ export async function verifyHandler({
   })
 
   await em.flush()
+
+  // removed after the commit so a retried request can still use the same code
+  await redis.del(getRedisAuthKey(alias))
 
   return {
     status: 200,

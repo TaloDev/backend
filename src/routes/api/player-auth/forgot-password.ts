@@ -49,19 +49,20 @@ export const forgotPasswordRoute = apiRoute({
       )
 
       if (alias) {
-        let code: string
-
-        do {
-          code = generatePlayerAuthCode(alias.player.game.playerAuthAlphanumericCodes)
-        } while (!(await storePasswordResetCode({ redis, key, alias, code })))
-
-        await queueEmail(getGlobalQueue('email'), new PlayerAuthResetPassword(alias, code))
-
         createPlayerAuthActivity(ctx, playerAuth.player, {
           type: PlayerAuthActivityType.PASSWORD_RESET_REQUESTED,
         })
 
         await em.flush()
+
+        let code: string
+
+        // stored after the commit so a retried request cannot replace the code the player was sent
+        do {
+          code = generatePlayerAuthCode(alias.player.game.playerAuthAlphanumericCodes)
+        } while (!(await storePasswordResetCode({ redis, key, alias, code })))
+
+        await queueEmail(getGlobalQueue('email'), new PlayerAuthResetPassword(alias, code))
       }
     }
 

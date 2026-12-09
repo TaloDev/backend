@@ -1,10 +1,13 @@
+import type { EntityManager } from '@mikro-orm/mysql'
 import bcrypt from 'bcrypt'
 import request from 'supertest'
 import { APIKeyScope } from '../../../../src/entities/api-key.js'
 import PlayerAuthActivity, {
   PlayerAuthActivityType,
 } from '../../../../src/entities/player-auth-activity.js'
+import { retryOnDeadlock } from '../../../../src/lib/database/retryOnDeadlock.js'
 import * as sendEmail from '../../../../src/lib/messaging/sendEmail.js'
+import { loginHandler } from '../../../../src/routes/api/player-auth/login.js'
 import PlayerAuthFactory from '../../../fixtures/PlayerAuthFactory.js'
 import PlayerFactory from '../../../fixtures/PlayerFactory.js'
 import createAPIKeyAndToken from '../../../utils/createAPIKeyAndToken.js'
@@ -290,5 +293,54 @@ describe('Player auth API - login', () => {
 
     expect(res.body.sessionToken).toBeTruthy()
     expect(res.body.refreshToken).toBeTruthy()
+  })
+
+  it('should send one verification email when the login is retried after a deadlock', async () => {
+    const [apiKey] = await createAPIKeyAndToken([])
+
+    const player = await new PlayerFactory([apiKey.game])
+      .withTaloAlias()
+      .state(async () => ({
+        auth: await new PlayerAuthFactory()
+          .state(async () => ({
+            password: await bcrypt.hash('password', 10),
+            email: 'boz@mail.com',
+            verificationEnabled: true,
+          }))
+          .one(),
+      }))
+      .one()
+    const alias = player.aliases[0]
+    await em.persist(player).flush()
+
+    let attempts = 0
+    const flakyEm = {
+      populate: () => em.populate(alias, ['player.auth']),
+      persist: (entity: Parameters<typeof em.persist>[0]) => em.persist(entity),
+      flush: async () => {
+        attempts++
+        if (attempts === 1) {
+          throw Object.assign(new Error('Deadlock found when trying to get lock'), {
+            errno: 1213,
+          })
+        }
+        await em.flush()
+      },
+    }
+
+    const response = await retryOnDeadlock(() =>
+      loginHandler({
+        em: flakyEm as unknown as EntityManager,
+        alias,
+        password: 'password',
+        redis,
+        ip: '127.0.0.1',
+        userAgent: 'test',
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    expect(attempts).toBe(2)
+    expect(sendMock).toHaveBeenCalledOnce()
   })
 })

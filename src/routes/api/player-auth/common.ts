@@ -20,7 +20,7 @@ export type PlayerAuthRouteState = {
 }
 
 export async function loadAliasWithAuth(ctx: APIRouteContext<PlayerAuthRouteState>, next: Next) {
-  const alias = await ctx.em.repo(PlayerAlias).findOneOrFail(
+  const alias = await ctx.em.repo(PlayerAlias).findOne(
     {
       id: ctx.state.currentAliasId,
       player: {
@@ -31,6 +31,10 @@ export async function loadAliasWithAuth(ctx: APIRouteContext<PlayerAuthRouteStat
       populate: ['player.auth'],
     },
   )
+
+  if (!alias) {
+    return ctx.throw(404, `Player alias ${ctx.state.currentAliasId} not found`)
+  }
 
   ctx.state.alias = alias
 

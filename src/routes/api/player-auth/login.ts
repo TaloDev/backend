@@ -60,10 +60,6 @@ export async function loginHandler({
   }
 
   if (alias.player.auth.verificationEnabled) {
-    const code = generatePlayerAuthCode(alias.player.game.playerAuthAlphanumericCodes)
-    await redis.set(getRedisAuthKey(alias), code, 'EX', 300)
-    await queueEmail(getGlobalQueue('email'), new PlayerAuthCode(alias, code))
-
     buildPlayerAuthActivity({
       em,
       player: alias.player,
@@ -75,6 +71,11 @@ export async function loginHandler({
 
     await em.flush()
 
+    // written after the commit so a retried request cannot replace the code the player was sent
+    const code = generatePlayerAuthCode(alias.player.game.playerAuthAlphanumericCodes)
+    await redis.set(getRedisAuthKey(alias), code, 'EX', 300)
+    await queueEmail(getGlobalQueue('email'), new PlayerAuthCode(alias, code))
+
     return {
       status: 200,
       body: {
@@ -84,6 +85,9 @@ export async function loginHandler({
     }
   } else {
     const { sessionToken, refreshToken } = await sessionBuilder(alias, withRefresh)
+    // the token is signed with the session key, so the key must be committed before responding
+    await em.flush()
+
     const socketToken = selfService ? undefined : await alias.createSocketToken(redis)
 
     buildPlayerAuthActivity({

@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken'
+import type { SessionPayload } from '../../../lib/auth/session-token.js'
 import { APIKeyScope } from '../../../entities/api-key.js'
 import PlayerAlias, { PlayerAliasService } from '../../../entities/player-alias.js'
 import { PlayerAuthActivityType } from '../../../entities/player-auth-activity.js'
@@ -64,10 +65,7 @@ export const refreshRoute = apiRoute({
       }
 
       try {
-        await verify<{ playerId: string; aliasId: number }>(
-          refreshToken,
-          `${alias.player.auth.sessionKey}:refresh`,
-        )
+        await verify<SessionPayload>(refreshToken, `${alias.player.auth.sessionKey}:refresh`)
       } catch {
         return throwPlayerAuthError({
           ctx,

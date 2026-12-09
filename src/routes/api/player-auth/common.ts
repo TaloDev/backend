@@ -11,12 +11,19 @@ import PlayerAuthActivity, {
 } from '../../../entities/player-auth-activity.js'
 import PlayerAuth from '../../../entities/player-auth.js'
 import Player from '../../../entities/player.js'
+import { retryOnDeadlock } from '../../../lib/database/retryOnDeadlock.js'
 import { buildPlayerAuthActivity } from '../../../lib/logging/buildPlayerAuthActivity.js'
 
 const PASSWORD_RESET_CODE_TTL_SECONDS = 900 // 15 mins, same as the email
 
 export type PlayerAuthRouteState = {
   alias: PlayerAlias
+}
+
+type AliasSession = {
+  sessionKey: string | null
+  sessionCreatedAt: Date | null
+  lastSeenAt: Date
 }
 
 export async function loadAliasWithAuth(ctx: APIRouteContext<PlayerAuthRouteState>, next: Next) {
@@ -111,6 +118,46 @@ export function createPlayerAuthActivity(
 export function sessionBuilder(alias: PlayerAlias, withRefresh = false) {
   assert(alias.player.auth)
   return alias.player.auth.createSession(alias, withRefresh)
+}
+
+export function readSession(alias: PlayerAlias): AliasSession {
+  assert(alias.player.auth)
+
+  return {
+    sessionKey: alias.player.auth.sessionKey,
+    sessionCreatedAt: alias.player.auth.sessionCreatedAt,
+    lastSeenAt: alias.player.lastSeenAt,
+  }
+}
+
+export function applySession(alias: PlayerAlias, session: AliasSession) {
+  assert(alias.player.auth)
+
+  alias.player.auth.sessionKey = session.sessionKey
+  alias.player.auth.sessionCreatedAt = session.sessionCreatedAt
+  alias.player.lastSeenAt = session.lastSeenAt
+}
+
+export function withAliasAuth<T>({
+  em,
+  aliasId,
+  unitOfWork,
+}: {
+  em: EntityManager
+  aliasId: number
+  unitOfWork: (em: EntityManager, alias: PlayerAlias) => Promise<T>
+}): Promise<T> {
+  return retryOnDeadlock(async () => {
+    const forkedEm = em.fork()
+    const forkedAlias = await forkedEm
+      .repo(PlayerAlias)
+      .findOneOrFail({ id: aliasId }, { populate: ['player.auth', 'player.game'] })
+
+    const result = await unitOfWork(forkedEm, forkedAlias)
+    await forkedEm.flush()
+
+    return result
+  })
 }
 
 export async function isEmailTakenForGame(

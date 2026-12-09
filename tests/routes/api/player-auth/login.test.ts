@@ -1,13 +1,14 @@
-import type { EntityManager } from '@mikro-orm/mysql'
+import { DeadlockException, EntityManager } from '@mikro-orm/mysql'
 import bcrypt from 'bcrypt'
+import assert from 'node:assert'
 import request from 'supertest'
+import type { SessionPayload } from '../../../../src/lib/auth/session-token.js'
 import { APIKeyScope } from '../../../../src/entities/api-key.js'
 import PlayerAuthActivity, {
   PlayerAuthActivityType,
 } from '../../../../src/entities/player-auth-activity.js'
-import { retryOnDeadlock } from '../../../../src/lib/database/retryOnDeadlock.js'
+import { verify } from '../../../../src/lib/auth/jwt.js'
 import * as sendEmail from '../../../../src/lib/messaging/sendEmail.js'
-import { loginHandler } from '../../../../src/routes/api/player-auth/login.js'
 import PlayerAuthFactory from '../../../fixtures/PlayerAuthFactory.js'
 import PlayerFactory from '../../../fixtures/PlayerFactory.js'
 import createAPIKeyAndToken from '../../../utils/createAPIKeyAndToken.js'
@@ -233,6 +234,46 @@ describe('Player auth API - login', () => {
     )
   })
 
+  it('should enrich the login activity with the ip and user agent when the game enables it', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.WRITE_PLAYERS,
+    ])
+
+    apiKey.game.playerAuthActivityEnrichment = true
+
+    const player = await new PlayerFactory([apiKey.game])
+      .withTaloAlias()
+      .state(async () => ({
+        auth: await new PlayerAuthFactory()
+          .state(async () => ({
+            password: await bcrypt.hash('password', 10),
+            email: 'boz@mail.com',
+            verificationEnabled: false,
+          }))
+          .one(),
+      }))
+      .one()
+    const alias = player.aliases[0]
+
+    await em.persist(player).flush()
+
+    await request(app)
+      .post('/v1/players/auth/login')
+      .set('user-agent', 'testybrowser')
+      .send({ identifier: alias.identifier, password: 'password' })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    const activity = await em.repo(PlayerAuthActivity).findOneOrFail({
+      player,
+      type: PlayerAuthActivityType.LOGGED_IN,
+    })
+
+    expect(activity.extra.ip).toEqual(expect.any(String))
+    expect(activity.extra.userAgent).toBe('testybrowser')
+  })
+
   it('should login successfully when identifier has whitespace', async () => {
     const [apiKey, token] = await createAPIKeyAndToken([
       APIKeyScope.READ_PLAYERS,
@@ -295,8 +336,11 @@ describe('Player auth API - login', () => {
     expect(res.body.refreshToken).toBeTruthy()
   })
 
-  it('should send one verification email when the login is retried after a deadlock', async () => {
-    const [apiKey] = await createAPIKeyAndToken([])
+  it('should commit one session key when the login is retried after a deadlock', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.WRITE_PLAYERS,
+    ])
 
     const player = await new PlayerFactory([apiKey.game])
       .withTaloAlias()
@@ -304,8 +348,7 @@ describe('Player auth API - login', () => {
         auth: await new PlayerAuthFactory()
           .state(async () => ({
             password: await bcrypt.hash('password', 10),
-            email: 'boz@mail.com',
-            verificationEnabled: true,
+            verificationEnabled: false,
           }))
           .one(),
       }))
@@ -313,34 +356,41 @@ describe('Player auth API - login', () => {
     const alias = player.aliases[0]
     await em.persist(player).flush()
 
-    let attempts = 0
-    const flakyEm = {
-      populate: () => em.populate(alias, ['player.auth']),
-      persist: (entity: Parameters<typeof em.persist>[0]) => em.persist(entity),
-      flush: async () => {
-        attempts++
-        if (attempts === 1) {
-          throw Object.assign(new Error('Deadlock found when trying to get lock'), {
-            errno: 1213,
-          })
-        }
-        await em.flush()
-      },
+    const flushSpy = vi.spyOn(EntityManager.prototype, 'flush').mockImplementationOnce(async () => {
+      throw new DeadlockException(
+        Object.assign(new Error('Deadlock found when trying to get lock'), { errno: 1213 }),
+      )
+    })
+
+    let res
+
+    try {
+      res = await request(app)
+        .post('/v1/players/auth/login')
+        .send({ identifier: alias.identifier, password: 'password' })
+        .auth(token, { type: 'bearer' })
+        .expect(200)
+
+      expect(flushSpy).toHaveBeenCalledTimes(2)
+      // each attempt flushes a new fork
+      expect(flushSpy.mock.contexts[0]).not.toBe(flushSpy.mock.contexts[1])
+    } finally {
+      flushSpy.mockRestore()
     }
 
-    const response = await retryOnDeadlock(() =>
-      loginHandler({
-        em: flakyEm as unknown as EntityManager,
-        alias,
-        password: 'password',
-        redis,
-        ip: '127.0.0.1',
-        userAgent: 'test',
-      }),
-    )
+    const auth = player.auth
+    assert(auth)
+    await em.refresh(auth)
 
-    expect(response.status).toBe(200)
-    expect(attempts).toBe(2)
-    expect(sendMock).toHaveBeenCalledOnce()
+    // the token the client got is signed with the key that was committed
+    assert(auth.sessionKey)
+    const payload = await verify<SessionPayload>(res.body.sessionToken, auth.sessionKey)
+    expect(payload).toMatchObject({ playerId: player.id, aliasId: alias.id })
+
+    const activityCount = await em.repo(PlayerAuthActivity).count({
+      type: PlayerAuthActivityType.LOGGED_IN,
+      player: player.id,
+    })
+    expect(activityCount).toBe(1)
   })
 })

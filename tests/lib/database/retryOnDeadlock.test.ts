@@ -1,11 +1,5 @@
+import { DeadlockException, LockWaitTimeoutException } from '@mikro-orm/mysql'
 import { retryOnDeadlock } from '../../../src/lib/database/retryOnDeadlock.js'
-
-function lockConflictError(errno: number) {
-  return Object.assign(
-    new Error('Deadlock found when trying to get lock; try restarting transaction'),
-    { errno },
-  )
-}
 
 describe('retryOnDeadlock', () => {
   it('should retry a unit of work that hits a deadlock', async () => {
@@ -14,7 +8,7 @@ describe('retryOnDeadlock', () => {
     const result = await retryOnDeadlock(async () => {
       attempts++
       if (attempts === 1) {
-        throw lockConflictError(1213)
+        throw new DeadlockException(Object.assign(new Error('Deadlock found'), { errno: 1213 }))
       }
       return 'done'
     })
@@ -29,7 +23,9 @@ describe('retryOnDeadlock', () => {
     const result = await retryOnDeadlock(async () => {
       attempts++
       if (attempts === 1) {
-        throw lockConflictError(1205)
+        throw new LockWaitTimeoutException(
+          Object.assign(new Error('Lock wait timeout exceeded'), { errno: 1205 }),
+        )
       }
       return 'done'
     })
@@ -51,13 +47,26 @@ describe('retryOnDeadlock', () => {
     expect(attempts).toBe(1)
   })
 
+  it('should not retry a thrown value that is not an Error', async () => {
+    let attempts = 0
+
+    await expect(
+      retryOnDeadlock(async () => {
+        attempts++
+        throw 'not an error'
+      }),
+    ).rejects.toThrow('not an error')
+
+    expect(attempts).toBe(1)
+  })
+
   it('should give up after three attempts', async () => {
     let attempts = 0
 
     await expect(
       retryOnDeadlock(async () => {
         attempts++
-        throw lockConflictError(1213)
+        throw new DeadlockException(Object.assign(new Error('Deadlock found'), { errno: 1213 }))
       }),
     ).rejects.toThrow('Deadlock found')
 

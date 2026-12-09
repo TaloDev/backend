@@ -8,7 +8,7 @@ import { generatePlayerAuthCode } from '../../../lib/auth/code.js'
 import queueEmail from '../../../lib/messaging/queueEmail.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { requireScopes } from '../../../middleware/policy-middleware.js'
-import { createPlayerAuthActivity, storePasswordResetCode } from './common.js'
+import { createPlayerAuthActivity, withAliasAuth, storePasswordResetCode } from './common.js'
 import { forgotPasswordDocs } from './docs.js'
 
 export const forgotPasswordRoute = apiRoute({
@@ -49,11 +49,18 @@ export const forgotPasswordRoute = apiRoute({
       )
 
       if (alias) {
-        createPlayerAuthActivity(ctx, playerAuth.player, {
-          type: PlayerAuthActivityType.PASSWORD_RESET_REQUESTED,
+        await withAliasAuth({
+          em,
+          aliasId: alias.id,
+          unitOfWork: async (em, alias) => {
+            createPlayerAuthActivity(
+              ctx,
+              alias.player,
+              { type: PlayerAuthActivityType.PASSWORD_RESET_REQUESTED },
+              em,
+            )
+          },
         })
-
-        await em.flush()
 
         let code: string
 

@@ -14,7 +14,13 @@ import queueEmail from '../../../lib/messaging/queueEmail.js'
 import { findAliasFromIdentifyRequest } from '../../../lib/players/findAlias.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { requireScopes } from '../../../middleware/policy-middleware.js'
-import { getRedisAuthKey, sessionBuilder as defaultSessionBuilder } from './common.js'
+import {
+  applySession,
+  getRedisAuthKey,
+  readSession,
+  withAliasAuth,
+  sessionBuilder as defaultSessionBuilder,
+} from './common.js'
 import { loginDocs } from './docs.js'
 
 export async function loginHandler({
@@ -60,20 +66,25 @@ export async function loginHandler({
   }
 
   if (alias.player.auth.verificationEnabled) {
+    await withAliasAuth({
+      em,
+      aliasId: alias.id,
+      unitOfWork: async (em, alias) => {
+        buildPlayerAuthActivity({
+          em,
+          player: alias.player,
+          type: PlayerAuthActivityType.VERIFICATION_STARTED,
+          ip,
+          userAgent,
+          selfService,
+        })
+      },
+    })
+
+    // written after the commit so a retried request cannot replace the code the player was sent
     const code = generatePlayerAuthCode(alias.player.game.playerAuthAlphanumericCodes)
     await redis.set(getRedisAuthKey(alias), code, 'EX', 300)
     await queueEmail(getGlobalQueue('email'), new PlayerAuthCode(alias, code))
-
-    buildPlayerAuthActivity({
-      em,
-      player: alias.player,
-      type: PlayerAuthActivityType.VERIFICATION_STARTED,
-      ip,
-      userAgent,
-      selfService,
-    })
-
-    await em.flush()
 
     return {
       status: 200,
@@ -83,19 +94,28 @@ export async function loginHandler({
       },
     }
   } else {
+    // the token is signed with the key, so the key is committed alongside it
     const { sessionToken, refreshToken } = await sessionBuilder(alias, withRefresh)
-    const socketToken = selfService ? undefined : await alias.createSocketToken(redis)
+    const session = readSession(alias)
 
-    buildPlayerAuthActivity({
+    await withAliasAuth({
       em,
-      player: alias.player,
-      type: PlayerAuthActivityType.LOGGED_IN,
-      ip,
-      userAgent,
-      selfService,
+      aliasId: alias.id,
+      unitOfWork: async (em, alias) => {
+        applySession(alias, session)
+
+        buildPlayerAuthActivity({
+          em,
+          player: alias.player,
+          type: PlayerAuthActivityType.LOGGED_IN,
+          ip,
+          userAgent,
+          selfService,
+        })
+      },
     })
 
-    await em.flush()
+    const socketToken = selfService ? undefined : await alias.createSocketToken(redis)
 
     return {
       status: 200,

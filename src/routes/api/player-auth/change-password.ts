@@ -1,4 +1,7 @@
 import bcrypt from 'bcrypt'
+import assert from 'node:assert'
+import type { PlayerAuthErrorCode } from '../../../entities/player-auth.js'
+import type { APIRouteContext } from '../../../lib/routing/context.js'
 import { APIKeyScope } from '../../../entities/api-key.js'
 import { PlayerAuthActivityType } from '../../../entities/player-auth-activity.js'
 import { throwPlayerAuthError } from '../../../lib/errors/throwPlayerAuthError.js'
@@ -9,8 +12,31 @@ import {
 } from '../../../lib/validation/playerHeadersSchema.js'
 import { sessionHeaderSchema } from '../../../lib/validation/sessionHeaderSchema.js'
 import { requireScopes } from '../../../middleware/policy-middleware.js'
-import { createPlayerAuthActivity, loadAliasWithAuth } from './common.js'
+import { createPlayerAuthActivity, loadAliasWithAuth, withAliasAuth } from './common.js'
 import { changePasswordDocs } from './docs.js'
+
+async function recordFailedPasswordChange({
+  ctx,
+  aliasId,
+  errorCode,
+}: {
+  ctx: APIRouteContext
+  aliasId: number
+  errorCode: PlayerAuthErrorCode
+}) {
+  return withAliasAuth({
+    em: ctx.em,
+    aliasId,
+    unitOfWork: async (em, alias) => {
+      createPlayerAuthActivity(
+        ctx,
+        alias.player,
+        { type: PlayerAuthActivityType.CHANGE_PASSWORD_FAILED, extra: { errorCode } },
+        em,
+      )
+    },
+  })
+}
 
 export const changePasswordRoute = apiRoute({
   method: 'post',
@@ -42,13 +68,7 @@ export const changePasswordRoute = apiRoute({
 
     const passwordMatches = await bcrypt.compare(currentPassword, alias.player.auth.password)
     if (!passwordMatches) {
-      createPlayerAuthActivity(ctx, alias.player, {
-        type: PlayerAuthActivityType.CHANGE_PASSWORD_FAILED,
-        extra: {
-          errorCode: 'INVALID_CREDENTIALS',
-        },
-      })
-      await em.flush()
+      await recordFailedPasswordChange({ ctx, aliasId: alias.id, errorCode: 'INVALID_CREDENTIALS' })
 
       return throwPlayerAuthError({
         ctx,
@@ -60,13 +80,11 @@ export const changePasswordRoute = apiRoute({
 
     const isSamePassword = await bcrypt.compare(newPassword, alias.player.auth.password)
     if (isSamePassword) {
-      createPlayerAuthActivity(ctx, alias.player, {
-        type: PlayerAuthActivityType.CHANGE_PASSWORD_FAILED,
-        extra: {
-          errorCode: 'NEW_PASSWORD_MATCHES_CURRENT_PASSWORD',
-        },
+      await recordFailedPasswordChange({
+        ctx,
+        aliasId: alias.id,
+        errorCode: 'NEW_PASSWORD_MATCHES_CURRENT_PASSWORD',
       })
-      await em.flush()
 
       return throwPlayerAuthError({
         ctx,
@@ -76,13 +94,23 @@ export const changePasswordRoute = apiRoute({
       })
     }
 
-    alias.player.auth.password = await bcrypt.hash(newPassword, 10)
+    const hashedPassword = await bcrypt.hash(newPassword, 10)
 
-    createPlayerAuthActivity(ctx, alias.player, {
-      type: PlayerAuthActivityType.CHANGED_PASSWORD,
+    await withAliasAuth({
+      em,
+      aliasId: alias.id,
+      unitOfWork: async (em, alias) => {
+        assert(alias.player.auth)
+        alias.player.auth.password = hashedPassword
+
+        createPlayerAuthActivity(
+          ctx,
+          alias.player,
+          { type: PlayerAuthActivityType.CHANGED_PASSWORD },
+          em,
+        )
+      },
     })
-
-    await em.flush()
 
     return {
       status: 204,

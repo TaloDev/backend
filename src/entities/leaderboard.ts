@@ -121,19 +121,27 @@ export default class Leaderboard {
     // rounded to second precision to match MySQL datetime storage
     const createdAt = new Date(Math.round(entry.createdAt.getTime() / 1000) * 1000)
 
+    // populate false keeps the count on leaderboard_entry,
+    // the eager playerAlias -> player chain would inner join
     const betterScore = await em.repo(LeaderboardEntry).count(
       {
         ...this.getBaseEntryFilters(includeDevData),
         score: asc ? { $lt: entry.score } : { $gt: entry.score },
       },
-      { indexHint: `force index(${asc ? ascOrderIndexName : descOrderIndexName})` },
+      {
+        populate: false,
+        indexHint: `force index(${asc ? ascOrderIndexName : descOrderIndexName})`,
+      },
     )
 
-    const betterTie = await em.repo(LeaderboardEntry).count({
-      ...this.getBaseEntryFilters(includeDevData),
-      score: entry.score,
-      $or: [{ createdAt: { $lt: createdAt } }, { createdAt, id: { $lt: entry.id } }],
-    })
+    const betterTie = await em.repo(LeaderboardEntry).count(
+      {
+        ...this.getBaseEntryFilters(includeDevData),
+        score: entry.score,
+        $or: [{ createdAt: { $lt: createdAt } }, { createdAt, id: { $lt: entry.id } }],
+      },
+      { populate: false },
+    )
 
     return betterScore + betterTie
   }

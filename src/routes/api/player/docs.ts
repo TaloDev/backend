@@ -127,7 +127,8 @@ export const claimableIdentifyDocs = {
 } satisfies RouteDocs
 
 export const searchDocs = {
-  description: 'Search for players',
+  description:
+    'Search for players\nThe count returned is the number of players on this page, not the total number of matches',
   samples: [
     {
       title: 'Filter by player ID',

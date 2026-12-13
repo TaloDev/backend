@@ -17,7 +17,7 @@ export const searchRoute = apiRoute({
         })
         .meta({
           description:
-            'Search for players by IDs, prop values, alias identifiers and display names',
+            'Search for players by their full IDs, prop values, alias identifiers and display names',
         }),
     }),
   }),

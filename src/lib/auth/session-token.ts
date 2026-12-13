@@ -1,6 +1,8 @@
 import type Player from '../../entities/player.js'
 import { verify } from './jwt.js'
 
+export type SessionPayload = { playerId: string; aliasId: number }
+
 export async function validateSessionTokenJWT({
   sessionToken,
   player,
@@ -17,10 +19,7 @@ export async function validateSessionTokenJWT({
   }
 
   try {
-    const payload = await verify<{ playerId: string; aliasId: number }>(
-      sessionToken,
-      player.auth.sessionKey,
-    )
+    const payload = await verify<SessionPayload>(sessionToken, player.auth.sessionKey)
 
     return payload.playerId === playerId && payload.aliasId === aliasId
   } catch {

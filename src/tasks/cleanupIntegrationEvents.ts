@@ -5,9 +5,24 @@ import GameCenterIntegrationEvent from '../entities/game-center-integration-even
 import GooglePlayGamesIntegrationEvent from '../entities/google-play-games-integration-event.js'
 import SteamworksIntegrationEvent from '../entities/steamworks-integration-event.js'
 
+const RETENTION_DAYS = 30
+
 type CleanupTarget = {
   label: string
   entity: EntityClass
+}
+
+async function deleteExpiredEvents(em: EntityManager, entity: EntityClass, cutoff: Date) {
+  const oldestKeptEvent = await em
+    .repo(entity)
+    .findOne({ createdAt: { $gte: cutoff } }, { orderBy: { id: 'asc' }, fields: ['id'] })
+
+  // no row inside the window, so the whole table expired
+  if (!oldestKeptEvent) {
+    return em.repo(entity).nativeDelete({ createdAt: { $lt: cutoff } })
+  }
+
+  return em.repo(entity).nativeDelete({ id: { $lt: oldestKeptEvent.id } })
 }
 
 export async function cleanupIntegrationEvents() {
@@ -15,7 +30,7 @@ export async function cleanupIntegrationEvents() {
 
   const orm = await getMikroORM()
   const em = orm.em.fork() as EntityManager
-  const sixtyDaysAgo = subDays(new Date(), 60)
+  const cutoff = subDays(new Date(), RETENTION_DAYS)
 
   const targets: CleanupTarget[] = [
     { label: 'Steamworks', entity: SteamworksIntegrationEvent },
@@ -23,9 +38,10 @@ export async function cleanupIntegrationEvents() {
     { label: 'Game Center', entity: GameCenterIntegrationEvent },
   ]
 
-  const counts = await Promise.all(
-    targets.map((t) => em.repo(t.entity).nativeDelete({ createdAt: { $lt: sixtyDaysAgo } })),
-  )
+  const counts: number[] = []
+  for (const target of targets) {
+    counts.push(await deleteExpiredEvents(em, target.entity, cutoff))
+  }
 
   const timeTakenSec = (performance.now() - startTime) / 1000
 

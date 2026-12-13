@@ -1,4 +1,5 @@
 import type { Next } from 'koa'
+import type { SessionPayload } from '../../../lib/auth/session-token.js'
 import type { PublicRouteContext } from '../../../lib/routing/context.js'
 import Game from '../../../entities/game.js'
 import PlayerAlias from '../../../entities/player-alias.js'
@@ -38,7 +39,7 @@ export async function buildPublicPlayerSession(alias: PlayerAlias) {
 
 export async function verifyPublicPlayerSession(token: string) {
   try {
-    return await verify<{ playerId: string; aliasId: number }>(token, process.env.JWT_SECRET!, {
+    return await verify<SessionPayload>(token, process.env.JWT_SECRET!, {
       audience: PUBLIC_SESSION_AUDIENCE,
     })
   } catch {

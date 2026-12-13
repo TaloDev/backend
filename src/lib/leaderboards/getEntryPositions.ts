@@ -96,12 +96,17 @@ export async function getEntryPositions({
 
       // entries sharing the exact score and createdAt need the id tie-break
       if (groups[groupIdx].count > 1) {
-        position += await em.repo(LeaderboardEntry).count({
-          ...filters,
-          score,
-          createdAt: entry.createdAt,
-          id: { $lt: entry.id },
-        })
+        // populate false keeps the count on leaderboard_entry,
+        // the eager playerAlias -> player chain would inner join
+        position += await em.repo(LeaderboardEntry).count(
+          {
+            ...filters,
+            score,
+            createdAt: entry.createdAt,
+            id: { $lt: entry.id },
+          },
+          { populate: false },
+        )
       }
 
       return position

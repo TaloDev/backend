@@ -79,4 +79,30 @@ describe('Player auth API - logout', () => {
 
     expect(res.body).toStrictEqual({ message: 'Player does not have authentication' })
   })
+
+  it('should return a 404 if the alias does not exist', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.WRITE_PLAYERS,
+    ])
+
+    const player = await new PlayerFactory([apiKey.game]).withTaloAlias().one()
+    const alias = player.aliases[0]
+    await em.persist(player).flush()
+
+    const { sessionToken } = await player.auth!.createSession(alias)
+    await em.flush()
+
+    await em.remove(alias).flush()
+
+    const res = await request(app)
+      .post('/v1/players/auth/logout')
+      .auth(token, { type: 'bearer' })
+      .set('x-talo-player', player.id)
+      .set('x-talo-alias', String(alias.id))
+      .set('x-talo-session', sessionToken)
+      .expect(404)
+
+    expect(res.body).toStrictEqual({ message: `Player alias ${alias.id} not found` })
+  })
 })

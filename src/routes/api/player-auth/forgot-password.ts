@@ -8,7 +8,7 @@ import { generatePlayerAuthCode } from '../../../lib/auth/code.js'
 import queueEmail from '../../../lib/messaging/queueEmail.js'
 import { apiRoute, withMiddleware } from '../../../lib/routing/router.js'
 import { requireScopes } from '../../../middleware/policy-middleware.js'
-import { createPlayerAuthActivity, storePasswordResetCode } from './common.js'
+import { createPlayerAuthActivity, withAliasAuth, storePasswordResetCode } from './common.js'
 import { forgotPasswordDocs } from './docs.js'
 
 export const forgotPasswordRoute = apiRoute({
@@ -49,19 +49,27 @@ export const forgotPasswordRoute = apiRoute({
       )
 
       if (alias) {
+        await withAliasAuth({
+          em,
+          aliasId: alias.id,
+          unitOfWork: async (em, alias) => {
+            createPlayerAuthActivity(
+              ctx,
+              alias.player,
+              { type: PlayerAuthActivityType.PASSWORD_RESET_REQUESTED },
+              em,
+            )
+          },
+        })
+
         let code: string
 
+        // stored after the commit so a retried request cannot replace the code the player was sent
         do {
           code = generatePlayerAuthCode(alias.player.game.playerAuthAlphanumericCodes)
         } while (!(await storePasswordResetCode({ redis, key, alias, code })))
 
         await queueEmail(getGlobalQueue('email'), new PlayerAuthResetPassword(alias, code))
-
-        createPlayerAuthActivity(ctx, playerAuth.player, {
-          type: PlayerAuthActivityType.PASSWORD_RESET_REQUESTED,
-        })
-
-        await em.flush()
       }
     }
 

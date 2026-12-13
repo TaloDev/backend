@@ -32,6 +32,8 @@ jobs:
           target: prod
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          build-args: |
+            SENTRY_RELEASE=${{ github.sha }}
 
       - name: Image digest
         run: echo ${{ steps.build-image.outputs.digest }}

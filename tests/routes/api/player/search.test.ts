@@ -167,4 +167,83 @@ describe('Player API - search', () => {
     expect(res.body.players).toHaveLength(1)
     expect(res.body.players[0].id).toBe(player.id)
   })
+
+  it('should not search for players by a partial id', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const player = await new PlayerFactory([apiKey.game])
+      .state(() => ({ id: 'abcdef12-3456-7890-abcd-ef1234567890' }))
+      .one()
+    await em.persist(player).flush()
+
+    const res = await request(app)
+      .get('/v1/players/search')
+      .query({ query: 'abcdef12' })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    expect(res.body.players).toHaveLength(0)
+  })
+
+  it('should treat % and _ as literal characters', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const player = await new PlayerFactory([apiKey.game])
+      .state((p) => ({
+        props: new Collection<PlayerProp>(p, [new PlayerProp(p, 'level', '7')]),
+      }))
+      .one()
+    player.aliases.getItems().forEach((alias, index) => {
+      alias.identifier = `alice${index}`
+    })
+    await em.persist(player).flush()
+
+    for (const query of ['%', '_']) {
+      const res = await request(app)
+        .get('/v1/players/search')
+        .query({ query })
+        .auth(token, { type: 'bearer' })
+        .expect(200)
+
+      expect(res.body.players).toHaveLength(0)
+    }
+  })
+
+  it('should return the number of players in the page as the count', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const players = await new PlayerFactory([apiKey.game])
+      .state((p) => ({
+        props: new Collection<PlayerProp>(p, [new PlayerProp(p, 'squad', 'redsquad')]),
+      }))
+      .many(3)
+    await em.persist(players).flush()
+
+    const res = await request(app)
+      .get('/v1/players/search')
+      .query({ query: 'redsquad' })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    expect(res.body.players).toHaveLength(3)
+    expect(res.body.count).toBe(3)
+    expect(res.body.isLastPage).toBe(true)
+  })
+
+  it('should not return the total number of matches as the count', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const players = await new PlayerFactory([apiKey.game])
+      .state((p) => ({
+        props: new Collection<PlayerProp>(p, [new PlayerProp(p, 'squad', 'bluesquad')]),
+      }))
+      .many(30)
+    await em.persist(players).flush()
+
+    const res = await request(app)
+      .get('/v1/players/search')
+      .query({ query: 'bluesquad' })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    expect(res.body.players).toHaveLength(25)
+    expect(res.body.count).toBe(25)
+    expect(res.body.isLastPage).toBe(false)
+  })
 })

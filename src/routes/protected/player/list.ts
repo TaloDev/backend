@@ -31,6 +31,10 @@ function isChannelFilter(part: string) {
 
 const itemsPerPage = SMALL_PAGE_SIZE
 
+function escapeLikePattern(value: string) {
+  return value.replaceAll(/[\\%_]/g, (char) => `\\${char}`)
+}
+
 export async function listPlayersHandler({
   em,
   game,
@@ -60,12 +64,14 @@ export async function listPlayersHandler({
       const searchConditions: FilterQuery<Player>[] = []
 
       if (textSearch) {
+        const likeSearch = `%${escapeLikePattern(textSearch)}%`
+
         searchConditions.push(
           {
             props: {
               $some: {
                 value: {
-                  $like: `%${textSearch}%`,
+                  $like: likeSearch,
                 },
               },
             },
@@ -73,14 +79,12 @@ export async function listPlayersHandler({
           {
             aliases: {
               identifier: {
-                $like: `%${textSearch}%`,
+                $like: likeSearch,
               },
             },
           },
           {
-            id: {
-              $like: `%${textSearch}%`,
-            },
+            id: forwarded ? textSearch : { $like: likeSearch },
           },
         )
 
@@ -90,7 +94,7 @@ export async function listPlayersHandler({
               $some: {
                 key: game.displayNamePropKey,
                 value: {
-                  $like: `%${textSearch}%`,
+                  $like: likeSearch,
                 },
               },
             },
@@ -130,13 +134,27 @@ export async function listPlayersHandler({
       where.$or = searchConditions
     }
 
-    const [allPlayers, count] = await em.repo(Player).findAndCount(where, {
+    const options = {
       orderBy: { lastSeenAt: QueryOrder.DESC },
       limit: itemsPerPage + 1,
       offset: page * itemsPerPage,
-    })
+    }
+
+    let allPlayers: Player[]
+    let total: number | null = null
+
+    if (forwarded) {
+      allPlayers = await em.repo(Player).find(where, options)
+    } else {
+      const [found, foundTotal] = await em.repo(Player).findAndCount(where, options)
+      allPlayers = found
+      total = foundTotal
+    }
 
     const players = allPlayers.slice(0, itemsPerPage)
+    const isLastPage = allPlayers.length <= itemsPerPage
+    const count = total ?? players.length
+
     await em.populate(players, ['aliases'])
 
     return {
@@ -145,7 +163,7 @@ export async function listPlayersHandler({
         players,
         count,
         itemsPerPage,
-        isLastPage: allPlayers.length <= itemsPerPage,
+        isLastPage,
       },
     }
   })

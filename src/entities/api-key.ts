@@ -21,6 +21,7 @@ export enum APIKeyScope {
   WRITE_LEADERBOARDS = 'write:leaderboards',
   READ_PLAYERS = 'read:players',
   WRITE_PLAYERS = 'write:players',
+  SEARCH_PLAYERS = 'search:players',
   READ_EVENTS = 'read:events',
   WRITE_EVENTS = 'write:events',
   READ_PLAYER_RELATIONSHIPS = 'read:playerRelationships',

@@ -111,6 +111,22 @@ describe('Player - list', () => {
     expect(res.body.players).toHaveLength(1)
   })
 
+  it('should treat % as a literal character', async () => {
+    const [organisation, game] = await createOrganisationAndGame()
+    const [token] = await createUserAndToken({ organisation })
+
+    const players = await new PlayerFactory([game]).many(3)
+    await em.persist(players).flush()
+
+    const res = await request(app)
+      .get(`/games/${game.id}/players`)
+      .query({ search: '%', page: 0 })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    expect(res.body.players).toHaveLength(0)
+  })
+
   it('should paginate results when getting players', async () => {
     const [organisation, game] = await createOrganisationAndGame()
     const [token] = await createUserAndToken({ organisation })

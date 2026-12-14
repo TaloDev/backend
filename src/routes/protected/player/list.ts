@@ -45,7 +45,8 @@ export async function listPlayersHandler({
 }: SearchPlayersParams) {
   const searchComponent = search ? encodeURIComponent(search) : 'no-search'
   const devDataComponent = includeDevData ? 'dev' : 'no-dev'
-  const cacheKey = `${Player.getSearchCacheKey(game)}-${searchComponent}-${page}-${devDataComponent}`
+  const forwardedComponent = Boolean(forwarded)
+  const cacheKey = `${Player.getSearchCacheKey(game)}-${searchComponent}-${page}-${devDataComponent}-${forwardedComponent}`
 
   return withResponseCache({ key: cacheKey, ttl: 5 }, async () => {
     const where: FilterQuery<Player> = { game }

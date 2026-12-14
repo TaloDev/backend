@@ -1,15 +1,18 @@
 import { Collection } from '@mikro-orm/mysql'
 import request from 'supertest'
-import { APIKeyScope } from '../../../../src/entities/api-key.js'
+import APIKey, { APIKeyScope } from '../../../../src/entities/api-key.js'
 import PlayerGroupRule, {
   PlayerGroupRuleCastType,
   PlayerGroupRuleName,
 } from '../../../../src/entities/player-group-rule.js'
 import PlayerProp from '../../../../src/entities/player-prop.js'
+import { createToken } from '../../../../src/routes/protected/api-key/common.js'
 import GameChannelFactory from '../../../fixtures/GameChannelFactory.js'
 import PlayerFactory from '../../../fixtures/PlayerFactory.js'
 import PlayerGroupFactory from '../../../fixtures/PlayerGroupFactory.js'
 import createAPIKeyAndToken from '../../../utils/createAPIKeyAndToken.js'
+import createOrganisationAndGame from '../../../utils/createOrganisationAndGame.js'
+import createUserAndToken from '../../../utils/createUserAndToken.js'
 
 describe('Player API - search', () => {
   it('should search for a player by ID', async () => {
@@ -168,6 +171,37 @@ describe('Player API - search', () => {
     expect(res.body.players[0].id).toBe(player.id)
   })
 
+  it('should not reuse the dashboard search cache entry', async () => {
+    const [organisation, game] = await createOrganisationAndGame()
+    const [token, user] = await createUserAndToken({ organisation })
+
+    const apiKey = new APIKey(game, user)
+    apiKey.scopes = [APIKeyScope.READ_PLAYERS]
+    await em.persist(apiKey).flush()
+    const apiToken = await createToken(em, apiKey)
+
+    const player = await new PlayerFactory([game])
+      .state(() => ({ id: 'fedcba98-7654-3210-fedc-ba9876543210' }))
+      .one()
+    await em.persist(player).flush()
+
+    const dashboardRes = await request(app)
+      .get(`/games/${game.id}/players`)
+      .query({ search: 'fedcba98', page: 0 })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    expect(dashboardRes.body.players).toHaveLength(1)
+
+    const apiRes = await request(app)
+      .get('/v1/players/search')
+      .query({ query: 'fedcba98' })
+      .auth(apiToken, { type: 'bearer' })
+      .expect(200)
+
+    expect(apiRes.body.players).toHaveLength(0)
+  })
+
   it('should not search for players by a partial id', async () => {
     const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
     const player = await new PlayerFactory([apiKey.game])
@@ -207,7 +241,7 @@ describe('Player API - search', () => {
     }
   })
 
-  it('should return the number of players in the page as the count', async () => {
+  it('should return the true count when all matches fit on one page', async () => {
     const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
     const players = await new PlayerFactory([apiKey.game])
       .state((p) => ({

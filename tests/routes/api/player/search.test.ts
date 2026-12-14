@@ -16,7 +16,10 @@ import createUserAndToken from '../../../utils/createUserAndToken.js'
 
 describe('Player API - search', () => {
   it('should search for a player by ID', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     const player = await new PlayerFactory([apiKey.game]).one()
     await em.persist(player).flush()
 
@@ -31,7 +34,10 @@ describe('Player API - search', () => {
   })
 
   it('should not search by channels', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     const channel = await new GameChannelFactory(apiKey.game).one()
     const player = await new PlayerFactory([apiKey.game]).one()
     channel.members.add(player.aliases[0])
@@ -47,7 +53,10 @@ describe('Player API - search', () => {
   })
 
   it('should not search by groups', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     const rule = new PlayerGroupRule(PlayerGroupRuleName.GTE, 'props.currentLevel')
     rule.castType = PlayerGroupRuleCastType.DOUBLE
     rule.operands = ['60']
@@ -74,7 +83,10 @@ describe('Player API - search', () => {
   })
 
   it('should not search for players if the query is missing', async () => {
-    const [, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
 
     const res = await request(app)
       .get('/v1/players/search')
@@ -89,7 +101,10 @@ describe('Player API - search', () => {
   })
 
   it('should not search for players if the query is empty', async () => {
-    const [, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
 
     const res = await request(app)
       .get('/v1/players/search')
@@ -106,7 +121,10 @@ describe('Player API - search', () => {
 
   it('should not search for players if the query is a single -', async () => {
     // it would match all UUIDs
-    const [, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
 
     const res = await request(app)
       .get('/v1/players/search')
@@ -131,8 +149,39 @@ describe('Player API - search', () => {
       .expect(403)
   })
 
+  it('should not search for players if the search:players scope is missing', async () => {
+    const [, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+
+    const res = await request(app)
+      .get('/v1/players/search')
+      .query({ query: 'identifier' })
+      .auth(token, { type: 'bearer' })
+      .expect(403)
+
+    expect(res.body).toStrictEqual({
+      message: 'Missing API key scope(s): search:players',
+    })
+  })
+
+  it('should not search for players if the read:players scope is missing', async () => {
+    const [, token] = await createAPIKeyAndToken([APIKeyScope.SEARCH_PLAYERS])
+
+    const res = await request(app)
+      .get('/v1/players/search')
+      .query({ query: 'identifier' })
+      .auth(token, { type: 'bearer' })
+      .expect(403)
+
+    expect(res.body).toStrictEqual({
+      message: 'Missing API key scope(s): read:players',
+    })
+  })
+
   it('should search for players by their displayName prop value when the game has a displayNamePropKey', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     apiKey.game.displayNamePropKey = 'playerChosenName'
     const player = await new PlayerFactory([apiKey.game])
       .state((p) => ({
@@ -152,7 +201,10 @@ describe('Player API - search', () => {
   })
 
   it('should search for players by alias identifier when the game has a displayNamePropKey but the player has no matching prop', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     apiKey.game.displayNamePropKey = 'playerChosenName'
     const player = await new PlayerFactory([apiKey.game])
       .state((p) => ({
@@ -176,7 +228,7 @@ describe('Player API - search', () => {
     const [token, user] = await createUserAndToken({ organisation })
 
     const apiKey = new APIKey(game, user)
-    apiKey.scopes = [APIKeyScope.READ_PLAYERS]
+    apiKey.scopes = [APIKeyScope.READ_PLAYERS, APIKeyScope.SEARCH_PLAYERS]
     await em.persist(apiKey).flush()
     const apiToken = await createToken(em, apiKey)
 
@@ -203,7 +255,10 @@ describe('Player API - search', () => {
   })
 
   it('should not search for players by a partial id', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     const player = await new PlayerFactory([apiKey.game])
       .state(() => ({ id: 'abcdef12-3456-7890-abcd-ef1234567890' }))
       .one()
@@ -219,7 +274,10 @@ describe('Player API - search', () => {
   })
 
   it('should treat % and _ as literal characters', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     const player = await new PlayerFactory([apiKey.game])
       .state((p) => ({
         props: new Collection<PlayerProp>(p, [new PlayerProp(p, 'level', '7')]),
@@ -242,7 +300,10 @@ describe('Player API - search', () => {
   })
 
   it('should return the true count when all matches fit on one page', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     const players = await new PlayerFactory([apiKey.game])
       .state((p) => ({
         props: new Collection<PlayerProp>(p, [new PlayerProp(p, 'squad', 'redsquad')]),
@@ -262,7 +323,10 @@ describe('Player API - search', () => {
   })
 
   it('should not return the total number of matches as the count', async () => {
-    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.READ_PLAYERS])
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.SEARCH_PLAYERS,
+    ])
     const players = await new PlayerFactory([apiKey.game])
       .state((p) => ({
         props: new Collection<PlayerProp>(p, [new PlayerProp(p, 'squad', 'bluesquad')]),

@@ -21,7 +21,7 @@ export const searchRoute = apiRoute({
         }),
     }),
   }),
-  middleware: withMiddleware(requireScopes([APIKeyScope.READ_PLAYERS])),
+  middleware: withMiddleware(requireScopes([APIKeyScope.READ_PLAYERS, APIKeyScope.SEARCH_PLAYERS])),
   handler: async (ctx) => {
     const { query } = ctx.state.validated.query
 

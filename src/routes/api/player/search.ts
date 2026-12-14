@@ -17,11 +17,11 @@ export const searchRoute = apiRoute({
         })
         .meta({
           description:
-            'Search for players by IDs, prop values, alias identifiers and display names',
+            'Search for players by their full IDs, prop values, alias identifiers and display names',
         }),
     }),
   }),
-  middleware: withMiddleware(requireScopes([APIKeyScope.READ_PLAYERS])),
+  middleware: withMiddleware(requireScopes([APIKeyScope.READ_PLAYERS, APIKeyScope.SEARCH_PLAYERS])),
   handler: async (ctx) => {
     const { query } = ctx.state.validated.query
 

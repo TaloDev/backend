@@ -414,6 +414,7 @@
             "write:leaderboards",
             "read:players",
             "write:players",
+            "search:players",
             "read:events",
             "write:events",
             "read:playerRelationships",

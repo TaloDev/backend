@@ -1,5 +1,7 @@
 #!/bin/bash
 
+git pull --rebase || exit 1
+
 if [ -n "$1" ]; then
   VERSION_TYPE=$1
 

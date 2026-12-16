@@ -1,7 +1,5 @@
 import request from 'supertest'
 import { APIKeyScope } from '../../src/entities/api-key.js'
-import { GlobalContext } from '../../src/lib/routing/context.js'
-import { decodeParamsMiddleware } from '../../src/middleware/decode-params-middleware.js'
 import createAPIKeyAndToken from '../utils/createAPIKeyAndToken.js'
 
 describe('Decode params middleware', () => {
@@ -17,15 +15,23 @@ describe('Decode params middleware', () => {
   })
 
   it('should rethrow errors that are not URIError', async () => {
-    const ctx = {
-      params: Object.defineProperty({}, 'id', {
-        enumerable: true,
-        get() {
-          throw new Error('boom')
-        },
-      }),
-    } as unknown as GlobalContext
+    const [, token] = await createAPIKeyAndToken([APIKeyScope.READ_LEADERBOARDS])
+    const nativeDecode = globalThis.decodeURIComponent
+    const spy = vi.spyOn(globalThis, 'decodeURIComponent').mockImplementation((value) => {
+      if (value === '%BD%C5') {
+        throw new Error('boom')
+      }
 
-    await expect(decodeParamsMiddleware(ctx, async () => {})).rejects.toThrow('boom')
+      return nativeDecode(value)
+    })
+
+    try {
+      await request(app)
+        .get('/v1/leaderboards/%BD%C5/entries')
+        .auth(token, { type: 'bearer' })
+        .expect(500)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

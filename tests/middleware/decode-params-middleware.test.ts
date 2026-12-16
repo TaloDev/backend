@@ -1,5 +1,7 @@
 import request from 'supertest'
 import { APIKeyScope } from '../../src/entities/api-key.js'
+import { GlobalContext } from '../../src/lib/routing/context.js'
+import { decodeParamsMiddleware } from '../../src/middleware/decode-params-middleware.js'
 import createAPIKeyAndToken from '../utils/createAPIKeyAndToken.js'
 
 describe('Decode params middleware', () => {
@@ -12,5 +14,18 @@ describe('Decode params middleware', () => {
       .expect(400)
 
     expect(res.body).toStrictEqual({ message: 'Invalid URL encoding' })
+  })
+
+  it('should rethrow errors that are not URIError', async () => {
+    const ctx = {
+      params: Object.defineProperty({}, 'id', {
+        enumerable: true,
+        get() {
+          throw new Error('boom')
+        },
+      }),
+    } as unknown as GlobalContext
+
+    await expect(decodeParamsMiddleware(ctx, async () => {})).rejects.toThrow('boom')
   })
 })

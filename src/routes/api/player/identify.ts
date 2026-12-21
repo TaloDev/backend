@@ -102,16 +102,32 @@ async function identifyPlayer(
           'Player not found: Talo aliases must be created using the /v1/players/auth API',
         )
       } else {
-        const player = await createPlayerFromIdentifyRequest({
-          em,
-          key,
-          service,
-          identifier: resolved.identifier,
-          initialProps: resolved.initialPlayerProps,
-          devBuild: ctx.state.devBuild,
-        })
-        alias = player.aliases[0]
-        justCreated = true
+        // a concurrent request can create this alias between our lookup and createPlayer's count
+        try {
+          const player = await createPlayerFromIdentifyRequest({
+            em,
+            key,
+            service,
+            identifier: resolved.identifier,
+            initialProps: resolved.initialPlayerProps,
+            devBuild: ctx.state.devBuild,
+          })
+          alias = player.aliases[0]
+          justCreated = true
+        } catch (err) {
+          if (err instanceof PlayerCreationError && err.errorCode === 'IDENTIFIER_TAKEN') {
+            alias = await findAliasFromIdentifyRequest({
+              em,
+              key,
+              service,
+              identifier: resolved.identifier,
+            })
+          }
+
+          if (!alias) {
+            throw err
+          }
+        }
       }
     } else if (alias.service === PlayerAliasService.TALO) {
       setCurrentPlayerState(ctx, alias.player.id, alias.id)

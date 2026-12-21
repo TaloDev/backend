@@ -2,6 +2,7 @@ import { Collection } from '@mikro-orm/mysql'
 import { randNumber } from '@ngneat/falso'
 import { isToday, subDays } from 'date-fns'
 import request from 'supertest'
+import { vi } from 'vitest'
 import { APIKeyScope } from '../../../../src/entities/api-key.js'
 import PlayerAlias from '../../../../src/entities/player-alias.js'
 import PlayerGroupRule, {
@@ -10,6 +11,9 @@ import PlayerGroupRule, {
 } from '../../../../src/entities/player-group-rule.js'
 import { RuleMode } from '../../../../src/entities/player-group.js'
 import PlayerProp from '../../../../src/entities/player-prop.js'
+import { PlayerCreationError } from '../../../../src/lib/players/createPlayer.js'
+import * as createPlayerModule from '../../../../src/lib/players/createPlayer.js'
+import * as findAliasModule from '../../../../src/lib/players/findAlias.js'
 import PlayerAliasFactory from '../../../fixtures/PlayerAliasFactory.js'
 import PlayerFactory from '../../../fixtures/PlayerFactory.js'
 import PlayerGroupFactory from '../../../fixtures/PlayerGroupFactory.js'
@@ -435,6 +439,38 @@ describe('Player API - identify', () => {
       .expect(200)
 
     expect(res.body.alias.player.id).toBe(player.id)
+  })
+
+  it('should identify the winning player when a concurrent request creates the alias first', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.WRITE_PLAYERS,
+    ])
+    const winner = await new PlayerFactory([apiKey.game]).withUsernameAlias().one()
+    await em.persist(winner).flush()
+
+    const { service, identifier } = winner.aliases[0]
+
+    vi.spyOn(findAliasModule, 'findAliasFromIdentifyRequest').mockResolvedValueOnce(null)
+    vi.spyOn(createPlayerModule, 'createPlayerFromIdentifyRequest').mockRejectedValueOnce(
+      new PlayerCreationError({
+        statusCode: 400,
+        message: `Player with identifier '${identifier}' already exists`,
+        errorCode: 'IDENTIFIER_TAKEN',
+        field: 'aliases',
+      }),
+    )
+
+    const res = await request(app)
+      .get('/v1/players/identify')
+      .query({ service, identifier })
+      .auth(token, { type: 'bearer' })
+      .expect(200)
+
+    expect(res.body.alias.id).toBe(winner.aliases[0].id)
+    expect(res.body.alias.identifier).toBe(identifier)
+    expect(res.body.alias.player.id).toBe(winner.id)
+    expect(res.body.socketToken).toBeTruthy()
   })
 
   it('should not adopt a claim key for a player created without one', async () => {

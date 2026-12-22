@@ -1,5 +1,5 @@
 import type { Next } from 'koa'
-import { EntityManager } from '@mikro-orm/mysql'
+import { EntityManager, ForeignKeyConstraintViolationException } from '@mikro-orm/mysql'
 import GameChannel from '../../../entities/game-channel.js'
 import PlayerAlias from '../../../entities/player-alias.js'
 import { APIRouteContext } from '../../../lib/routing/context.js'
@@ -46,8 +46,22 @@ export async function joinChannel({
   channel: GameChannel
   playerAlias: PlayerAlias
 }) {
-  if (!channel.hasMember(playerAlias.id)) {
-    await channel.addMember({ socket: wss, playerAlias })
-    await em.flush()
+  if (channel.hasMember(playerAlias.id)) {
+    return true
   }
+
+  await channel.addMember({ socket: wss, playerAlias })
+
+  try {
+    await em.flush()
+  } catch (err) {
+    // a null refresh means the channel was deleted mid-request
+    if (err instanceof ForeignKeyConstraintViolationException && !(await em.refresh(channel))) {
+      return false
+    }
+
+    throw err
+  }
+
+  return true
 }

@@ -1,3 +1,4 @@
+import { EntityManager, ForeignKeyConstraintViolationException } from '@mikro-orm/mysql'
 import request from 'supertest'
 import { APIKeyScope } from '../../../../src/entities/api-key.js'
 import GameChannel from '../../../../src/entities/game-channel.js'
@@ -90,6 +91,64 @@ describe('Game channel API - join', () => {
     expect(res.body).toStrictEqual({
       message: 'Channel not found',
     })
+  })
+
+  it('should return 404 when the channel is deleted before the member insert', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.WRITE_GAME_CHANNELS])
+
+    const channel = await new GameChannelFactory(apiKey.game).one()
+    const player = await new PlayerFactory([apiKey.game]).one()
+    await em.persist([channel, player]).flush()
+
+    const spy = vi
+      .spyOn(GameChannel.prototype, 'addMember')
+      .mockImplementationOnce(async function (this: GameChannel, args) {
+        await em.getConnection().execute('delete from game_channel where id = ?', [channel.id])
+        spy.mockRestore()
+        return this.addMember(args)
+      })
+
+    try {
+      const res = await request(app)
+        .post(`/v1/game-channels/${channel.id}/join`)
+        .auth(token, { type: 'bearer' })
+        .set('x-talo-alias', String(player.aliases[0].id))
+        .expect(404)
+
+      expect(res.body).toStrictEqual({
+        message: 'Channel not found',
+      })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('should rethrow the foreign key violation when the channel still exists', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.WRITE_GAME_CHANNELS])
+
+    const channel = await new GameChannelFactory(apiKey.game).one()
+    const player = await new PlayerFactory([apiKey.game]).one()
+    await em.persist([channel, player]).flush()
+
+    const flushSpy = vi.spyOn(EntityManager.prototype, 'flush').mockImplementationOnce(async () => {
+      throw new ForeignKeyConstraintViolationException(
+        Object.assign(new Error('Foreign key constraint failed'), { errno: 1452 }),
+      )
+    })
+
+    try {
+      const res = await request(app)
+        .post(`/v1/game-channels/${channel.id}/join`)
+        .auth(token, { type: 'bearer' })
+        .set('x-talo-alias', String(player.aliases[0].id))
+        .expect(500)
+
+      expect(res.body.message).toBe('Foreign key constraint failed')
+    } finally {
+      flushSpy.mockRestore()
+    }
+
+    expect(await em.refresh(channel)).not.toBeNull()
   })
 
   it('should notify players in the channel when a new player joins', async () => {

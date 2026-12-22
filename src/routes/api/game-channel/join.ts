@@ -30,12 +30,16 @@ export const joinRoute = apiRoute({
       return ctx.throw(403, 'This channel is private')
     }
 
-    await joinChannel({
+    const joined = await joinChannel({
       em: ctx.em,
       wss: ctx.wss,
       channel,
       playerAlias: ctx.state.alias,
     })
+
+    if (!joined) {
+      return ctx.throw(404, 'Channel not found')
+    }
 
     const counts = await GameChannel.getManyCounts({
       em: ctx.em,

@@ -50,12 +50,16 @@ export const inviteRoute = apiRoute({
       return ctx.throw(400, 'Players cannot invite themselves')
     }
 
-    await joinChannel({
+    const joined = await joinChannel({
       em,
       wss: ctx.wss,
       channel,
       playerAlias: inviteeAlias,
     })
+
+    if (!joined) {
+      return ctx.throw(404, 'Channel not found')
+    }
 
     return {
       status: 204,

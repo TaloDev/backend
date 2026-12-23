@@ -165,7 +165,7 @@ describe('Event admin API - list', () => {
     await em.persist(player).flush()
 
     const events = await new EventFactory([player]).state(() => ({ createdAt: START })).many(1)
-    events[0].setProps([new Prop('level', '3')])
+    events[0].setProps([new Prop('level', '3'), new Prop('score', '100')])
 
     await clickhouse.insert({
       table: 'events',
@@ -192,7 +192,10 @@ describe('Event admin API - list', () => {
       .auth(keyString, { type: 'bearer' })
       .expect(200)
 
-    expect(withProps.body.events[0].props).toStrictEqual([{ key: 'level', value: '3' }])
+    expect(withProps.body.events[0].props).toStrictEqual([
+      { key: 'level', value: '3' },
+      { key: 'score', value: '100' },
+    ])
   })
 
   it('should page through events with a cursor', async () => {

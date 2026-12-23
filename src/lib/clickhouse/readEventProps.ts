@@ -5,8 +5,7 @@ import { runLimitedQuery } from './runLimitedQuery.js'
 
 type EventPropRow = {
   event_id: string
-  prop_key: string
-  prop_value: string
+  props: [string, string][]
 }
 
 type EventForProps = {
@@ -33,12 +32,13 @@ export async function readEventProps({
   const rows = await runLimitedQuery<EventPropRow>({
     clickhouse,
     query: `
-      SELECT event_id, prop_key, prop_value
+      SELECT event_id, arraySort(groupArray((prop_key, prop_value))) AS props
       FROM event_props
       WHERE game_id IN {gameIds:Array(UInt32)}
         AND created_at >= {start:DateTime64(3)}
         AND created_at <= {end:DateTime64(3)}
         AND event_id IN {eventIds:Array(String)}
+      GROUP BY event_id
     `,
     params: {
       gameIds: Array.from(new Set(events.map((event) => event.game_id))),
@@ -50,9 +50,10 @@ export async function readEventProps({
 
   const propsByEventId = new Map<string, Prop[]>()
   for (const row of rows) {
-    const eventProps = propsByEventId.get(row.event_id) ?? []
-    eventProps.push(new Prop(row.prop_key, row.prop_value))
-    propsByEventId.set(row.event_id, eventProps)
+    propsByEventId.set(
+      row.event_id,
+      row.props.map(([key, value]) => new Prop(key, value)),
+    )
   }
 
   return propsByEventId

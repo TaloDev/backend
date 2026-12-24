@@ -1,5 +1,4 @@
 import { EntityManager, raw } from '@mikro-orm/mysql'
-import assert from 'node:assert'
 import LeaderboardEntry from '../../entities/leaderboard-entry.js'
 import Leaderboard, { LeaderboardSortMode } from '../../entities/leaderboard.js'
 
@@ -78,24 +77,38 @@ export async function getEntryPositions({
       const block = scoreBlocks.get(score)
       const groupIdx = groupIndexes.get(`${score}:${createdAt}`)
 
-      // in-memory entries aren't in the histogram yet - they must be persisted first
-      assert(block)
-      assert(groupIdx !== undefined)
+      let betterScore: number
+      let sameScoreEarlier = 0
 
-      // lower scores rank first on asc leaderboards, last on desc ones
-      const betterScore = asc ? totals[block.start] : total - totals[block.end]
+      if (block) {
+        // lower scores rank first on asc leaderboards, last on desc ones
+        betterScore = asc ? totals[block.start] : total - totals[block.end]
 
-      // same-score groups with an earlier createdAt rank first on both sort modes
-      let earlier = block.start
-      while (groups[earlier].createdAt < createdAt) {
-        earlier++
+        // same-score groups with an earlier createdAt rank first on both sort modes
+        let earlier = block.start
+        while (earlier < block.end && groups[earlier].createdAt < createdAt) {
+          earlier++
+        }
+        sameScoreEarlier = totals[earlier] - totals[block.start]
+      } else {
+        // the entry was deleted or changed between the fetch and the histogram query
+        let lo = 0
+        let hi = groups.length
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1
+          if (groups[mid].score < score) {
+            lo = mid + 1
+          } else {
+            hi = mid
+          }
+        }
+        betterScore = asc ? totals[lo] : total - totals[lo]
       }
-      const sameScoreEarlier = totals[earlier] - totals[block.start]
 
       let position = betterScore + sameScoreEarlier
 
       // entries sharing the exact score and createdAt need the id tie-break
-      if (groups[groupIdx].count > 1) {
+      if (groupIdx !== undefined && groups[groupIdx].count > 1) {
         // populate false keeps the count on leaderboard_entry,
         // the eager playerAlias -> player chain would inner join
         position += await em.repo(LeaderboardEntry).count(

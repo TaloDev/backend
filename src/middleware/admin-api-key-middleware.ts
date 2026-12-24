@@ -1,6 +1,7 @@
 import { setTraceAttributes } from '@hyperdx/node-opentelemetry'
 import { Redis } from 'ioredis'
 import { Context, Next } from 'koa'
+import zlib from 'node:zlib'
 import AdminAPIKey from '../entities/admin-api-key.js'
 import { getAdminAPIKeyFromToken } from '../lib/auth/getAdminAPIKeyFromToken.js'
 import { isAdminAPIRoute } from '../lib/routing/route-info.js'
@@ -17,6 +18,12 @@ async function recordLastUsedAt(
 
 export async function adminAPIKeyMiddleware(ctx: Context, next: Next) {
   if (isAdminAPIRoute(ctx)) {
+    ctx.compress = {
+      br: {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 1 },
+      },
+    }
+
     try {
       const apiKey = await getAdminAPIKeyFromToken(ctx.headers?.authorization ?? '')
       if (apiKey) {

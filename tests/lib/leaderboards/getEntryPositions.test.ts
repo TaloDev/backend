@@ -144,4 +144,54 @@ describe('getEntryPositions', () => {
 
     expect(positions[1]).toBe(3)
   })
+
+  it('should rank an asc player entry whose stale score is missing between existing scores', async () => {
+    const [, game] = await createOrganisationAndGame()
+    const leaderboard = await new LeaderboardFactory([game])
+      .notUnique()
+      .state(() => ({ sortMode: LeaderboardSortMode.ASC }))
+      .one()
+
+    const player = await new PlayerFactory([game]).one()
+    const otherPlayers = await new PlayerFactory([game]).many(2)
+    const entries = await new LeaderboardEntryFactory(leaderboard, [player, ...otherPlayers]).many(
+      5,
+    )
+    entries[0].playerAlias = player.aliases[0]
+    entries[0].score = 150
+    entries[1].playerAlias = player.aliases[0]
+    entries[1].score = 250
+    entries[2].playerAlias = otherPlayers[0].aliases[0]
+    entries[2].score = 100
+    entries[3].playerAlias = otherPlayers[1].aliases[0]
+    entries[3].score = 200
+    entries[4].playerAlias = otherPlayers[0].aliases[0]
+    entries[4].score = 300
+
+    await em.persist([player, ...otherPlayers, ...entries]).flush()
+
+    const stalePlayerEntries = await em.repo(LeaderboardEntry).find(
+      {
+        leaderboard,
+        playerAlias: { id: player.aliases[0].id },
+      },
+      { orderBy: leaderboard.getEntryOrder() },
+    )
+
+    await em
+      .getConnection()
+      .execute('update leaderboard_entry set score = ? where id = ?', [
+        400,
+        stalePlayerEntries[0].id,
+      ])
+
+    const positions = await getEntryPositions({
+      em,
+      leaderboard,
+      entries: stalePlayerEntries,
+      includeDevData: false,
+    })
+
+    expect(positions).toEqual([1, 2])
+  })
 })

@@ -7,6 +7,7 @@ import type { AppParameterizedContext } from './context.js'
 import { decodeParamsMiddleware } from '../../middleware/decode-params-middleware.js'
 import { validate } from '../../middleware/validator-middleware.js'
 import { HttpMethod, RouteDocs } from '../docs/docs-registry.js'
+import { isHealthCheckRoute } from './route-info.js'
 import {
   AdminAPIRouteState,
   APIRouteState,
@@ -43,6 +44,10 @@ function tracedMiddleware<S extends RouteState>(
   middleware: Middleware<S>,
 ): Middleware<S> {
   return async (ctx, next) => {
+    if (isHealthCheckRoute(ctx.method, ctx.path)) {
+      return middleware(ctx, next)
+    }
+
     await tracer.startActiveSpan(`middleware.${name}`, async (span) => {
       try {
         await middleware(ctx, next)
@@ -61,7 +66,14 @@ function tracedMiddleware<S extends RouteState>(
   }
 }
 
-async function tracedHandler(handler: () => MaybePromiseHandlerResponse) {
+async function tracedHandler(
+  ctx: { method: string; path: string },
+  handler: () => MaybePromiseHandlerResponse,
+) {
+  if (isHealthCheckRoute(ctx.method, ctx.path)) {
+    return handler()
+  }
+
   return tracer.startActiveSpan('route.handler', async (span) => {
     try {
       const response = await handler()
@@ -150,7 +162,7 @@ function mountRoute<S extends RouteState, V extends ValidationSchema | undefined
         tracedMiddleware('validate', validate(config.schema(zod)) as Middleware<S>),
         ...traced,
         async (ctx: ValidatedContext<V extends ValidationSchema ? V : never, S>) => {
-          const response = await tracedHandler(() => {
+          const response = await tracedHandler(ctx, () => {
             return (
               config as ValidatedRouteConfig<S, V extends ValidationSchema ? V : never>
             ).handler(ctx)
@@ -161,7 +173,7 @@ function mountRoute<S extends RouteState, V extends ValidationSchema | undefined
     : [
         ...traced,
         async (ctx: AppParameterizedContext<S>) => {
-          const response = await tracedHandler(() => {
+          const response = await tracedHandler(ctx, () => {
             return (config as UnvalidatedRouteConfig<S>).handler(ctx)
           })
           applyResponse(ctx, response)

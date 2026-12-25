@@ -24,6 +24,18 @@ export class QueryLimitError extends Error {
   }
 }
 
+async function withQueryLimitErrorMapping<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (err) {
+    if (err instanceof ClickHouseError && err.type && RESOURCE_LIMIT_ERROR_TYPES.has(err.type)) {
+      throw new QueryLimitError(err.type)
+    }
+
+    throw err
+  }
+}
+
 export async function runLimitedQuery<T>({
   clickhouse,
   query,
@@ -33,20 +45,36 @@ export async function runLimitedQuery<T>({
   query: string
   params: Record<string, unknown>
 }): Promise<T[]> {
-  try {
-    return await clickhouse
+  return withQueryLimitErrorMapping(() =>
+    clickhouse
       .query({
         query,
         query_params: params,
         clickhouse_settings: CLICKHOUSE_QUERY_SETTINGS,
         format: 'JSONEachRow',
       })
-      .then((res) => res.json<T>())
-  } catch (err) {
-    if (err instanceof ClickHouseError && err.type && RESOURCE_LIMIT_ERROR_TYPES.has(err.type)) {
-      throw new QueryLimitError(err.type)
-    }
+      .then((res) => res.json<T>()),
+  )
+}
 
-    throw err
-  }
+// TabSeparatedRaw leaves prebuilt JSON fragments unescaped so callers can splice them into a response.
+export async function runLimitedTextQuery({
+  clickhouse,
+  query,
+  params,
+}: {
+  clickhouse: ClickHouseClient
+  query: string
+  params: Record<string, unknown>
+}): Promise<string> {
+  return withQueryLimitErrorMapping(() =>
+    clickhouse
+      .query({
+        query,
+        query_params: params,
+        clickhouse_settings: CLICKHOUSE_QUERY_SETTINGS,
+        format: 'TabSeparatedRaw',
+      })
+      .then((res) => res.text()),
+  )
 }

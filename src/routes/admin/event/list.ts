@@ -42,9 +42,11 @@ export const listEventsAdminRoute = adminRoute({
       }),
     )
 
+    ctx.type = 'json'
+
     return {
       status: 200,
-      body: page,
+      body: page.body,
     }
   },
 })

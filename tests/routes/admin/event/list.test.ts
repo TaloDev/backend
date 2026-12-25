@@ -192,6 +192,10 @@ describe('Event admin API - list', () => {
       .auth(keyString, { type: 'bearer' })
       .expect(200)
 
+    // the route returns a prebuilt json string
+    expect(withProps.headers['content-type']).toBe('application/json; charset=utf-8')
+    expect(JSON.parse(withProps.text)).toStrictEqual(withProps.body)
+
     expect(withProps.body.events[0].props).toStrictEqual([
       { key: 'level', value: '3' },
       { key: 'score', value: '100' },

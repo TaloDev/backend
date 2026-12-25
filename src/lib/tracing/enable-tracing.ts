@@ -1,6 +1,7 @@
 import { init as initHyperDX } from '@hyperdx/node-opentelemetry'
 import { Connection, MySqlConnection } from '@mikro-orm/mysql'
 import { metrics, SpanStatusCode, trace, ValueType } from '@opentelemetry/api'
+import { isHealthCheckRoute } from '../routing/route-info.js'
 
 // mysql otel tracing doesn't work for esm, configure a custom hook
 export function instrumentStatements() {
@@ -122,6 +123,7 @@ if (process.env.NODE_ENV !== 'test' && typeof process.env.HYPERDX_API_KEY === 's
     service: 'talo',
     instrumentations: {
       '@opentelemetry/instrumentation-http': {
+        ignoreIncomingRequestHook: (req) => isHealthCheckRoute(req.method, req.url),
         ignoreOutgoingRequestHook: (req) => req.hostname === process.env.CLICKHOUSE_HOST,
       },
     },

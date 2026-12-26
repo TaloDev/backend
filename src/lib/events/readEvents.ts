@@ -4,7 +4,7 @@ import type { ClickHouseEvent } from '../../entities/event.js'
 import type Prop from '../../entities/prop.js'
 import { eventCursorClause } from '../clickhouse/eventCursor.js'
 import { eventRangeParams, eventRangeWhere } from '../clickhouse/eventRange.js'
-import { readEventProps } from '../clickhouse/readEventProps.js'
+import { readEventPropsJson } from '../clickhouse/readEventProps.js'
 import { runLimitedQuery } from '../clickhouse/runLimitedQuery.js'
 import { isValidDateString } from '../validation/dateRangeSchema.js'
 
@@ -24,7 +24,7 @@ export type RawEvent = {
 }
 
 type EventPage = {
-  events: RawEvent[]
+  body: string
   nextCursor: string | null
 }
 
@@ -96,45 +96,57 @@ export async function readEventPage({
   `
 
   const rows = await runLimitedQuery<ClickHouseEvent>({ clickhouse, query, params })
-
-  const propsByEventId = includeProps
-    ? await readEventProps({ clickhouse, events: rows })
-    : new Map<string, Prop[]>()
-
-  const events = rows.map((row) =>
-    toRawEvent(row, includeProps ? (propsByEventId.get(row.id) ?? []) : undefined),
-  )
   const cursors = rows.map((row) => ({ createdAt: row.created_at, id: row.id }))
 
-  return capEventPage(events, cursors, limit)
+  if (includeProps) {
+    const propsJsonByEventId = await readEventPropsJson({ clickhouse, events: rows })
+    const fragments = rows.map((row) => toEventFragment(row, propsJsonByEventId.get(row.id)))
+
+    return capEventFragmentPage(fragments, cursors, limit)
+  }
+
+  const events = rows.map((row) => toRawEvent(row))
+  const page = capEventPage(events, cursors, limit)
+
+  return {
+    body: JSON.stringify({ events: page.events, nextCursor: page.nextCursor }),
+    nextCursor: page.nextCursor,
+  }
 }
 
-function toRawEvent(row: ClickHouseEvent, props?: Prop[]): RawEvent {
-  const event: RawEvent = {
+function eventFields(row: ClickHouseEvent) {
+  return {
     id: row.id,
     name: row.name,
     playerAliasId: Number(row.player_alias_id),
     devBuild: Boolean(row.dev_build),
     createdAt: new Date(row.created_at).toISOString(),
   }
-
-  if (props) {
-    event.props = props
-  }
-
-  return event
 }
 
-// Trim a page down to the byte cap. `cursors[i]` is the keyset position of
-// `events[i]`; the returned cursor points at the last event we actually kept.
-export function capEventPage(events: RawEvent[], cursors: EventCursor[], limit: number): EventPage {
-  const included: RawEvent[] = []
+function toRawEvent(row: ClickHouseEvent): RawEvent {
+  return eventFields(row)
+}
+
+function toEventFragment(row: ClickHouseEvent, propsJson?: string): string {
+  const base = JSON.stringify(eventFields(row))
+
+  return `${base.slice(0, -1)},"props":${propsJson ?? '[]'}}`
+}
+
+function capItems<T>(
+  items: T[],
+  cursors: EventCursor[],
+  limit: number,
+  toFragment: (item: T) => string,
+): { included: T[]; nextCursor: string | null } {
+  const included: T[] = []
   let bytes = 0
   let truncated = false
 
-  for (const event of events) {
+  for (const item of items) {
     // + 1 for the separating comma, close enough for a soft cap
-    const size = Buffer.byteLength(JSON.stringify(event)) + 1
+    const size = Buffer.byteLength(toFragment(item)) + 1
 
     // always include the first event, otherwise the cursor can't advance
     if (included.length > 0 && bytes + size > MAX_PAGE_BYTES) {
@@ -142,19 +154,47 @@ export function capEventPage(events: RawEvent[], cursors: EventCursor[], limit: 
       break
     }
 
-    included.push(event)
+    included.push(item)
     bytes += size
   }
 
   // fewer rows than the limit (with nothing dropped) means there are no more rows.
   // otherwise the next page starts after the last row we kept.
-  const isLastPage = !truncated && events.length < limit
+  const isLastPage = !truncated && items.length < limit
   const lastCursor = cursors[included.length - 1]
   const hasMore = !isLastPage && Boolean(lastCursor)
   const nextCursor = hasMore ? encodeEventCursor(lastCursor) : null
 
+  return { included, nextCursor }
+}
+
+// Stop adding events once the next one would pass MAX_PAGE_BYTES.
+// `nextCursor` points at the last kept event, so the next page starts after it.
+export function capEventPage(
+  events: RawEvent[],
+  cursors: EventCursor[],
+  limit: number,
+): { events: RawEvent[]; nextCursor: string | null } {
+  const { included, nextCursor } = capItems(events, cursors, limit, (event) =>
+    JSON.stringify(event),
+  )
+
   return {
     events: included,
+    nextCursor,
+  }
+}
+
+function capEventFragmentPage(
+  fragments: string[],
+  cursors: EventCursor[],
+  limit: number,
+): EventPage {
+  const { included, nextCursor } = capItems(fragments, cursors, limit, (fragment) => fragment)
+  const body = `{"events":[${included.join(',')}],"nextCursor":${JSON.stringify(nextCursor)}}`
+
+  return {
+    body,
     nextCursor,
   }
 }

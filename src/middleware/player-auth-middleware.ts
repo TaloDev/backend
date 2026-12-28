@@ -8,15 +8,18 @@ import { isAPIRoute } from '../lib/routing/route-info.js'
 
 type PlayerAliasPartial = Loaded<PlayerAlias, 'player.auth', 'id' | 'player.auth' | 'player.id'>
 
-function isRefreshRoute(ctx: APIRouteContext) {
-  return ctx.path === '/v1/players/auth/refresh'
+// routes that don't require a player identity
+const PLAYER_AUTH_EXEMPT_PATHS = ['/v1/players/auth/refresh', '/v1/socket-tickets']
+
+function isPlayerAuthExemptRoute(ctx: APIRouteContext) {
+  return PLAYER_AUTH_EXEMPT_PATHS.includes(ctx.path)
 }
 
 export async function playerAuthMiddleware(ctx: APIRouteContext, next: Next) {
   if (
     isAPIRoute(ctx) &&
     (ctx.state.currentPlayerId || ctx.state.currentAliasId) &&
-    !isRefreshRoute(ctx)
+    !isPlayerAuthExemptRoute(ctx)
   ) {
     const conditions: FilterQuery<PlayerAlias>[] = [
       ctx.state.currentAliasId

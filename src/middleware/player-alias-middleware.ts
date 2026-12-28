@@ -8,9 +8,11 @@ export type PlayerAliasRouteState = {
   alias: PlayerAlias
 }
 
-export function loadAliasWith<Excludes extends string = never>(options: {
-  exclude?: FindOptions<PlayerAlias, never, never, Excludes>['exclude']
-} = {}) {
+export function loadAliasWith<Excludes extends string = never>(
+  options: {
+    exclude?: FindOptions<PlayerAlias, never, never, Excludes>['exclude']
+  } = {},
+) {
   return async function loadAlias(ctx: APIRouteContext<PlayerAliasRouteState>, next: Next) {
     const playerAlias = await ctx.em.repo(PlayerAlias).findOne(
       {
@@ -19,9 +21,7 @@ export function loadAliasWith<Excludes extends string = never>(options: {
           game: ctx.state.game,
         },
       },
-      options.exclude
-        ? ({ exclude: options.exclude } as FindOptions<PlayerAlias>)
-        : undefined,
+      options.exclude ? ({ exclude: options.exclude } as FindOptions<PlayerAlias>) : undefined,
     )
 
     if (!playerAlias) {

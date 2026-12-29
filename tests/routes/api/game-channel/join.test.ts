@@ -151,6 +151,45 @@ describe('Game channel API - join', () => {
     expect(await em.refresh(channel)).not.toBeNull()
   })
 
+  it('should return 200 when the membership row is inserted concurrently before the flush', async () => {
+    const [apiKey, token] = await createAPIKeyAndToken([APIKeyScope.WRITE_GAME_CHANNELS])
+
+    const channel = await new GameChannelFactory(apiKey.game).one()
+    const player = await new PlayerFactory([apiKey.game]).one()
+    await em.persist([channel, player]).flush()
+
+    const spy = vi
+      .spyOn(GameChannel.prototype, 'addMember')
+      .mockImplementationOnce(async function (this: GameChannel, args) {
+        const otherEm = em.fork()
+        const otherChannel = await otherEm.repo(GameChannel).findOneOrFail(this.id)
+        otherChannel.members.add(args.playerAlias)
+        await otherEm.flush()
+
+        spy.mockRestore()
+        return this.addMember(args)
+      })
+
+    try {
+      const res = await request(app)
+        .post(`/v1/game-channels/${channel.id}/join`)
+        .auth(token, { type: 'bearer' })
+        .set('x-talo-alias', String(player.aliases[0].id))
+        .expect(200)
+
+      expect(res.body.channel.id).toBe(channel.id)
+      expect(res.body.channel.memberCount).toBe(1)
+    } finally {
+      spy.mockRestore()
+    }
+
+    const joined = await em
+      .fork()
+      .repo(GameChannel)
+      .findOneOrFail(channel.id, { populate: ['members'] })
+    expect(joined.members.getIdentifiers()).toStrictEqual([player.aliases[0].id])
+  })
+
   it('should notify players in the channel when a new player joins', async () => {
     const { identifyMessage, ticket, player, token } = await createSocketIdentifyMessage([
       APIKeyScope.READ_PLAYERS,

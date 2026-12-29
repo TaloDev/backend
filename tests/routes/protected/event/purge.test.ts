@@ -1,7 +1,7 @@
 import { sub } from 'date-fns'
 import request from 'supertest'
+import { getGlobalQueue } from '../../../../src/config/global-queues.js'
 import EventRetention from '../../../../src/entities/event-retention.js'
-import GameActivity, { GameActivityType } from '../../../../src/entities/game-activity.js'
 import { UserType } from '../../../../src/entities/user.js'
 import EventFactory from '../../../fixtures/EventFactory.js'
 import GameFactory from '../../../fixtures/GameFactory.js'
@@ -11,11 +11,15 @@ import createUserAndToken from '../../../utils/createUserAndToken.js'
 import userPermissionProvider from '../../../utils/userPermissionProvider.js'
 
 describe('Event - purge', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it.each(userPermissionProvider([UserType.ADMIN]))(
     'should return a %i for a %s user',
     async (statusCode, _, type) => {
       const [organisation, game] = await createOrganisationAndGame()
-      const [token] = await createUserAndToken({ type }, organisation)
+      const [token, user] = await createUserAndToken({ type }, organisation)
 
       const player = await new PlayerFactory([game]).one()
       await em.persist(player).flush()
@@ -24,17 +28,15 @@ describe('Event - purge', () => {
         .state(() => ({ name: 'Open inventory', createdAt: sub(new Date(), { minutes: 30 }) }))
         .many(2)
 
-      await em.persist(player).flush()
       await clickhouse.insert({
         table: 'events',
         values: events.map((event) => event.toInsertable()),
         format: 'JSONEachRow',
       })
-      await clickhouse.insert({
-        table: 'event_props',
-        values: events.flatMap((event) => event.getInsertableProps()),
-        format: 'JSONEachRow',
-      })
+
+      const addSpy = vi
+        .spyOn(getGlobalQueue('purge-events'), 'add')
+        .mockResolvedValue(undefined as never)
 
       const res = await request(app)
         .delete(`/games/${game.id}/events/purge`)
@@ -43,26 +45,17 @@ describe('Event - purge', () => {
         .expect(statusCode)
 
       if (statusCode !== 200) {
+        expect(addSpy).not.toHaveBeenCalled()
         return
       }
 
-      expect(res.body).toStrictEqual({ purged: 2 })
-
-      const remainingEvents = await clickhouse
-        .query({ query: 'SELECT count() AS count FROM events', format: 'JSONEachRow' })
-        .then((res) => res.json<{ count: string }>())
-      expect(Number(remainingEvents[0].count)).toBe(0)
-
-      const remainingProps = await clickhouse
-        .query({ query: 'SELECT count() AS count FROM event_props', format: 'JSONEachRow' })
-        .then((res) => res.json<{ count: string }>())
-      expect(Number(remainingProps[0].count)).toBe(0)
-
-      const activity = await em.repo(GameActivity).findOne({
-        type: GameActivityType.EVENTS_PURGED,
-        game,
+      expect(res.body).toStrictEqual({ queued: true, count: 2 })
+      expect(addSpy).toHaveBeenCalledWith('purge-events', {
+        gameId: game.id,
+        eventName: 'Open inventory',
+        userId: user.id,
+        cutoff: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
       })
-      expect(activity?.extra).toMatchObject({ eventName: 'Open inventory', count: 2 })
     },
   )
 
@@ -78,7 +71,7 @@ describe('Event - purge', () => {
       .auth(token, { type: 'bearer' })
       .expect(200)
 
-    expect(res.body).toStrictEqual({ purged: 0 })
+    expect(res.body).toStrictEqual({ queued: true, count: 0 })
     expect(await em.repo(EventRetention).count({ game })).toBe(1)
   })
 
@@ -92,7 +85,7 @@ describe('Event - purge', () => {
     await em.persist(otherPlayer).flush()
 
     const otherEvents = await new EventFactory([otherPlayer])
-      .state(() => ({ name: 'Open inventory' }))
+      .state(() => ({ name: 'Open inventory', createdAt: sub(new Date(), { minutes: 30 }) }))
       .many(1)
 
     await em.persist(otherPlayer).flush()
@@ -108,7 +101,7 @@ describe('Event - purge', () => {
       .auth(token, { type: 'bearer' })
       .expect(200)
 
-    expect(res.body).toStrictEqual({ purged: 0 })
+    expect(res.body).toStrictEqual({ queued: true, count: 0 })
 
     const remaining = await clickhouse
       .query({ query: 'SELECT count() AS count FROM events', format: 'JSONEachRow' })

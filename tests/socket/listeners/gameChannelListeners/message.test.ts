@@ -202,6 +202,8 @@ describe('Game channel listeners - message', () => {
     channel.members.add(player.aliases[0])
     await em.persist(channel).flush()
 
+    // the loaders read redis first and fall back to the db, so seeding these keys puts the
+    // message through the redis path instead of a query
     const keys = {
       existence: GameChannel.getSocketExistenceKey(channel.id),
       members: GameChannel.getSocketMembersKey(channel.id),
@@ -214,6 +216,7 @@ describe('Game channel listeners - message', () => {
     await redis.set(keys.data, JSON.stringify(channel.toJSON()), 'EX', 600)
     await redis.set(keys.alias, JSON.stringify(player.aliases[0].toJSON()), 'EX', 600)
 
+    // the memory cache sits in front of redis, so clear it to make the loaders read those keys
     for (const key of Object.values(keys)) {
       clearMemoryCache(key)
     }
@@ -231,6 +234,47 @@ describe('Game channel listeners - message', () => {
         expect(actual.data.channel.id).toBe(channel.id)
         expect(actual.data.message).toBe('Hello world')
         expect(actual.data.playerAlias.id).toBe(player.aliases[0].id)
+      })
+    })
+  })
+
+  it('should reject a message when the cached member list is empty', async () => {
+    const { identifyMessage, ticket, player } = await createSocketIdentifyMessage([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.READ_GAME_CHANNELS,
+      APIKeyScope.WRITE_GAME_CHANNELS,
+    ])
+
+    const channel = await new GameChannelFactory(player.game).one()
+    channel.members.add(player.aliases[0])
+    await em.persist(channel).flush()
+
+    const existenceKey = GameChannel.getSocketExistenceKey(channel.id)
+    const membersKey = GameChannel.getSocketMembersKey(channel.id)
+
+    await redis.set(existenceKey, '1', 'EX', 600)
+    // a channel with no members is stored as an empty string
+    await redis.set(membersKey, '', 'EX', 600)
+
+    clearMemoryCache(existenceKey)
+    clearMemoryCache(membersKey)
+
+    await createTestSocket(`/?ticket=${ticket}`, async (client) => {
+      await client.identify(identifyMessage)
+
+      client.sendJson({
+        req: 'v1.channels.message',
+        data: { channel: { id: channel.id }, message: 'Hello world' },
+      })
+
+      await client.expectJsonToStrictEqual({
+        res: 'v1.error',
+        data: {
+          req: 'v1.channels.message',
+          message: 'An error occurred while processing the message',
+          errorCode: 'LISTENER_ERROR',
+          cause: 'Player not in channel',
+        },
       })
     })
   })

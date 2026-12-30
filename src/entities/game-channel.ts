@@ -9,6 +9,7 @@ import {
 import { Collection, EntityManager } from '@mikro-orm/mysql'
 import { getGlobalRedis } from '../config/redis.config.js'
 import Socket from '../socket/index.js'
+import { clearMemoryCache } from '../socket/memoryCache.js'
 import { sendMessages, SocketMessageResponse } from '../socket/messages/socketMessage.js'
 import { APIKeyScope } from './api-key.js'
 import GameChannelProp from './game-channel-prop.js'
@@ -164,14 +165,17 @@ export default class GameChannel {
   }
 
   async clearSocketExistenceKey() {
+    clearMemoryCache(GameChannel.getSocketExistenceKey(this.id))
     await getGlobalRedis().del(GameChannel.getSocketExistenceKey(this.id))
   }
 
   async clearSocketMembersKey() {
+    clearMemoryCache(GameChannel.getSocketMembersKey(this.id))
     await getGlobalRedis().del(GameChannel.getSocketMembersKey(this.id))
   }
 
   async clearSocketDataKey() {
+    clearMemoryCache(GameChannel.getSocketDataKey(this.id))
     await getGlobalRedis().del(GameChannel.getSocketDataKey(this.id))
   }
 

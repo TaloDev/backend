@@ -1,4 +1,4 @@
-import { RequestContext, EntityManager } from '@mikro-orm/mysql'
+import { RequestContext, EntityManager, LoadStrategy } from '@mikro-orm/mysql'
 import { Redis } from 'ioredis'
 import { v4 } from 'uuid'
 import { WebSocket } from 'ws'
@@ -7,6 +7,7 @@ import { APIKeyScope } from '../entities/api-key.js'
 import PlayerAlias from '../entities/player-alias.js'
 import checkRateLimitExceeded from '../lib/errors/checkRateLimitExceeded.js'
 import Socket from './index.js'
+import { withMemoryCache } from './memoryCache.js'
 import { logResponse } from './messages/socketLogger.js'
 import { heartbeatMessage, SocketMessageResponse } from './messages/socketMessage.js'
 import SocketTicket from './socketTicket.js'
@@ -37,25 +38,34 @@ export default class SocketConnection {
     this.devBuild = ticket.devBuild
   }
 
-  async getPlayerAlias() {
+  async getPlayerAliasJson() {
     const aliasKey = PlayerAlias.getSocketDataKey(this.playerAliasId)
 
-    const cache = await this.wss.redis.get(aliasKey)
-    if (cache) {
-      return JSON.parse(cache) as ReturnType<PlayerAlias['toJSON']>
-    }
+    return withMemoryCache({ key: aliasKey }, async () => {
+      const cache = await this.wss.redis.get(aliasKey)
+      if (cache) {
+        return cache
+      }
 
-    const em = RequestContext.getEntityManager() as EntityManager
-    /* v8 ignore next 3 -- @preserve */
-    if (!em) {
-      throw new Error('Missing request context for entity manager')
-    }
+      const em = RequestContext.getEntityManager() as EntityManager
+      /* v8 ignore next 3 -- @preserve */
+      if (!em) {
+        throw new Error('Missing request context for entity manager')
+      }
 
-    const playerAlias = await em.repo(PlayerAlias).findOneOrFail(this.playerAliasId)
-    const data = playerAlias.toJSON()
-    await this.wss.redis.set(aliasKey, JSON.stringify(data), 'EX', 5)
+      const playerAlias = await em.repo(PlayerAlias).findOneOrFail(this.playerAliasId, {
+        populate: ['player', 'player.props', 'player.groups', 'player.presence'],
+        strategy: LoadStrategy.JOINED,
+      })
+      const data = JSON.stringify(playerAlias.toJSON())
+      await this.wss.redis.set(aliasKey, data, 'EX', 5)
 
-    return data
+      return data
+    })
+  }
+
+  async getPlayerAlias() {
+    return JSON.parse(await this.getPlayerAliasJson()) as ReturnType<PlayerAlias['toJSON']>
   }
 
   getAPIKeyId() {
@@ -80,6 +90,8 @@ export default class SocketConnection {
       redis,
       this.rateLimitKey,
       this.getRateLimitMaxRequests(),
+      60,
+      'memory',
     )
 
     if (rateLimitExceeded) {

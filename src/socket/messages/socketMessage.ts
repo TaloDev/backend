@@ -49,3 +49,16 @@ export function sendMessages<T extends object>(
   // pass empty object as data since we already have the serialised message
   conns.forEach((conn) => conn.sendMessage(type, {} as T, message))
 }
+
+// the payload is already JSON, so wrapping it here avoids parsing and re-stringifying it on every message
+export function sendSerializedMessages(
+  conns: SocketConnection[],
+  type: SocketMessageResponse,
+  jsonFields: Record<string, string>,
+) {
+  const data = Object.entries(jsonFields)
+    .map(([key, value]) => `${JSON.stringify(key)}:${value}`)
+    .join(',')
+  const message = `{"res":${JSON.stringify(type)},"data":{${data}}}`
+  conns.forEach((conn) => conn.sendMessage(type, {}, message))
+}

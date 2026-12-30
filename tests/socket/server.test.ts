@@ -22,6 +22,22 @@ describe('Socket server', () => {
     )
   })
 
+  it('should close a socket that sends a message after its connection is gone', async () => {
+    const [apiKey] = await createAPIKeyAndToken([])
+    const ticket = await createSocketTicket(redis, apiKey, false)
+
+    await createTestSocket(`/?ticket=${ticket}`, async (_client, wss) => {
+      const conn = wss.findConnections(() => true)[0]
+      const ws = conn.getSocket()
+
+      await wss.closeConnection(ws)
+
+      await expect(
+        wss.handleMessage(ws, Buffer.from(JSON.stringify({ req: 'v1.fake', data: {} }))),
+      ).resolves.toBeUndefined()
+    })
+  })
+
   it('should close connections without an auth ticket', async () => {
     await createTestSocket(
       '/',

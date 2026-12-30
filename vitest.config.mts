@@ -27,7 +27,6 @@ export default defineConfig({
         'src/middleware/http-tracing-middleware.ts',
         'src/lib/clickhouse/clickhouse-entity.ts',
         'src/lib/clickhouse/createClient.ts',
-        'src/lib/errors/checkRateLimitExceeded.ts',
         'src/lib/tracing',
         'src/socket/enableSocketTracing.ts',
       ],

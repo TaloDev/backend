@@ -1,23 +1,36 @@
 import { Redis } from 'ioredis'
-import { RateLimiterRedis } from 'rate-limiter-flexible'
+import { RateLimiterAbstract, RateLimiterMemory, RateLimiterRedis } from 'rate-limiter-flexible'
 
-const rateLimiters = new Map<string, RateLimiterRedis>()
+type RateLimitStore = 'redis' | 'memory'
 
-function getRateLimiter(redis: Redis, maxRequests: number, duration = 60): RateLimiterRedis {
-  const limiterKey = `${maxRequests}_${duration}`
-  if (!rateLimiters.has(limiterKey)) {
-    rateLimiters.set(
-      limiterKey,
-      new RateLimiterRedis({
-        storeClient: redis,
-        keyPrefix: `rl_${maxRequests}_${duration}`,
-        points: maxRequests,
-        duration: duration,
-        blockDuration: duration,
-      }),
-    )
+const limiters = new Map<string, RateLimiterAbstract>()
+
+function getRateLimiter(
+  redis: Redis,
+  maxRequests: number,
+  duration: number,
+  store: RateLimitStore,
+): RateLimiterAbstract {
+  const limiterKey = `${store}_${maxRequests}_${duration}`
+  const cached = limiters.get(limiterKey)
+  if (cached) {
+    return cached
   }
-  return rateLimiters.get(limiterKey)!
+
+  const options = {
+    keyPrefix: `rl_${maxRequests}_${duration}`,
+    points: maxRequests,
+    duration: duration,
+    blockDuration: duration,
+  }
+
+  const rateLimiter =
+    store === 'memory'
+      ? new RateLimiterMemory(options)
+      : new RateLimiterRedis({ ...options, storeClient: redis })
+
+  limiters.set(limiterKey, rateLimiter)
+  return rateLimiter
 }
 
 export default async function checkRateLimitExceeded(
@@ -25,8 +38,9 @@ export default async function checkRateLimitExceeded(
   key: string,
   maxRequests: number,
   duration = 60,
+  store: RateLimitStore = 'redis',
 ): Promise<boolean> {
-  const rateLimiter = getRateLimiter(redis, maxRequests, duration)
+  const rateLimiter = getRateLimiter(redis, maxRequests, duration, store)
 
   try {
     await rateLimiter.consume(key)

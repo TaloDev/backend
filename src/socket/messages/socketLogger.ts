@@ -75,12 +75,19 @@ export function logResponse(conn: SocketConnection, res: SocketMessageResponse, 
   responses++
 }
 
+export function getClientAddress(req: IncomingMessage) {
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '')
+    .split(',')[0]
+    .trim()
+  return forwarded || req.socket.remoteAddress || ''
+}
+
 export function traceConnection(req: IncomingMessage) {
   if (!canLog()) {
     return
   }
 
   setTraceAttributes({
-    'socket.ip': req.socket.remoteAddress,
+    'socket.ip': getClientAddress(req),
   })
 }

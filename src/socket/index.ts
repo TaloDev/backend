@@ -5,7 +5,7 @@ import { Redis } from 'ioredis'
 import { RawData, WebSocket, WebSocketServer } from 'ws'
 import { getGlobalRedis } from '../config/redis.config.js'
 import { enableSocketTracing } from './enableSocketTracing.js'
-import { traceConnection } from './messages/socketLogger.js'
+import { getClientAddress, traceConnection } from './messages/socketLogger.js'
 import { sendMessage } from './messages/socketMessage.js'
 import SocketRouter from './router/socketRouter.js'
 import SocketConnection from './socketConnection.js'
@@ -82,7 +82,7 @@ export default class Socket {
             const ticket = new SocketTicket(url.searchParams.get('ticket') ?? '')
 
             if (await ticket.validate(this.redis)) {
-              const connection = new SocketConnection(this, ws, ticket, req.socket.remoteAddress!)
+              const connection = new SocketConnection(this, ws, ticket, getClientAddress(req))
               this.connections.set(ws, connection)
 
               sendMessage(connection, 'v1.connected', {})

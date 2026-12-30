@@ -11,6 +11,31 @@ function getSize(message: string): string {
   return Buffer.byteLength(message).toString()
 }
 
+const statsIntervalMs = 30_000
+
+let requests = 0
+let responses = 0
+
+export function flushSocketStats() {
+  if (requests === 0 && responses === 0) {
+    return
+  }
+
+  console.info(`Processed socket requests: ${requests}`)
+  console.info(`Processed socket responses: ${responses}`)
+
+  requests = 0
+  responses = 0
+}
+
+/* v8 ignore start -- only runs outside tests @preserve */
+if (canLog()) {
+  const timer = setInterval(flushSocketStats, statsIntervalMs)
+  timer.unref()
+  process.on('exit', flushSocketStats)
+}
+/* v8 ignore stop -- @preserve */
+
 export function logRequest(conn: SocketConnection, message: string) {
   if (!canLog() || message === heartbeatMessage) {
     return
@@ -32,11 +57,9 @@ export function logRequest(conn: SocketConnection, message: string) {
       'socket.message.size': getSize(message),
     })
 
-    console.info(`--> WSS ${req}`)
+    requests++
   }
 }
-
-const silentResponses: SocketMessageResponse[] = ['v1.connected']
 
 export function logResponse(conn: SocketConnection, res: SocketMessageResponse, message: string) {
   if (!canLog()) {
@@ -49,11 +72,7 @@ export function logResponse(conn: SocketConnection, res: SocketMessageResponse, 
     'socket.message.size': getSize(message),
   })
 
-  if (silentResponses.includes(res)) {
-    return
-  }
-
-  console.info(`<-- WSS ${res}`)
+  responses++
 }
 
 export function traceConnection(req: IncomingMessage) {

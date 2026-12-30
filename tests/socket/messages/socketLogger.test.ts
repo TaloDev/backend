@@ -4,6 +4,7 @@ import { Socket } from 'net'
 import { WebSocket } from 'ws'
 import TaloSocket from '../../../src/socket/index.js'
 import {
+  flushSocketStats,
   logRequest,
   logResponse,
   traceConnection,
@@ -21,7 +22,8 @@ describe('Socket logger', () => {
     vi.stubEnv('NODE_ENV', 'production')
   })
 
-  afterEach(() => {
+  beforeEach(() => {
+    flushSocketStats()
     consoleMock.mockReset()
     setTraceAttributesMock.mockReset()
   })
@@ -29,6 +31,7 @@ describe('Socket logger', () => {
   afterAll(() => {
     vi.unstubAllEnvs()
     setTraceAttributesMock.mockRestore()
+    consoleMock.mockRestore()
   })
 
   async function createSocketConnection(): Promise<[SocketConnection, () => void]> {
@@ -50,46 +53,62 @@ describe('Socket logger', () => {
     return [conn, () => server.close()]
   }
 
-  it('should log requests', async () => {
+  it('should trace a request', async () => {
     const [conn, cleanup] = await createSocketConnection()
+    const message = JSON.stringify({ req: 'v1.fake', data: {} })
 
-    logRequest(conn, JSON.stringify({ req: 'v1.fake', data: {} }))
+    logRequest(conn, message)
 
-    expect(consoleMock).toHaveBeenLastCalledWith('--> WSS v1.fake')
+    expect(setTraceAttributesMock).toHaveBeenLastCalledWith({
+      'socket.ip': '0.0.0.0',
+      'socket.message.req': 'v1.fake',
+      'socket.message.size': String(message.length),
+    })
 
     cleanup()
   })
 
-  it('should log requests without valid json', async () => {
+  it('should trace a request without valid json', async () => {
     const [conn, cleanup] = await createSocketConnection()
+    const message = 'v1.fake'
 
-    logRequest(conn, 'v1.fake')
+    logRequest(conn, message)
 
-    expect(consoleMock).toHaveBeenLastCalledWith('--> WSS unknown')
+    expect(setTraceAttributesMock).toHaveBeenLastCalledWith({
+      'socket.ip': '0.0.0.0',
+      'socket.message.req': 'unknown',
+      'socket.message.size': String(message.length),
+    })
 
     cleanup()
   })
 
-  it('should log requests without a req', async () => {
+  it('should trace a request without a req', async () => {
     const [conn, cleanup] = await createSocketConnection()
+    const message = JSON.stringify({ wrong: 'v1.fake' })
 
-    logRequest(conn, JSON.stringify({ wrong: 'v1.fake' }))
+    logRequest(conn, message)
 
-    expect(consoleMock).toHaveBeenLastCalledWith('--> WSS unknown')
+    expect(setTraceAttributesMock).toHaveBeenLastCalledWith({
+      'socket.ip': '0.0.0.0',
+      'socket.message.req': 'unknown',
+      'socket.message.size': String(message.length),
+    })
 
     cleanup()
   })
 
-  it('should log responses', async () => {
+  it('should trace a response', async () => {
     const [conn, cleanup] = await createSocketConnection()
+    const message = JSON.stringify({ res: 'v1.players.identify.success', data: {} })
 
-    logResponse(
-      conn,
-      'v1.players.identify.success',
-      JSON.stringify({ res: 'v1.players.identify.success', data: {} }),
-    )
+    logResponse(conn, 'v1.players.identify.success', message)
 
-    expect(consoleMock).toHaveBeenLastCalledWith('<-- WSS v1.players.identify.success')
+    expect(setTraceAttributesMock).toHaveBeenLastCalledWith({
+      'socket.ip': '0.0.0.0',
+      'socket.message.res': 'v1.players.identify.success',
+      'socket.message.size': String(message.length),
+    })
 
     cleanup()
   })
@@ -103,10 +122,37 @@ describe('Socket logger', () => {
     expect(setTraceAttributesMock).toHaveBeenLastCalledWith({ 'socket.ip': '1.1.1.1' })
   })
 
-  it('should not log connected responses', async () => {
+  it('should report how many requests and responses were handled', async () => {
     const [conn, cleanup] = await createSocketConnection()
 
-    logResponse(conn, 'v1.connected', JSON.stringify({ res: 'v1.connected', data: {} }))
+    logRequest(conn, JSON.stringify({ req: 'v1.fake', data: {} }))
+    logResponse(
+      conn,
+      'v1.players.identify.success',
+      JSON.stringify({ res: 'v1.players.identify.success', data: {} }),
+    )
+
+    expect(consoleMock).not.toHaveBeenCalled()
+
+    flushSocketStats()
+
+    expect(consoleMock).toHaveBeenCalledWith('Processed socket requests: 1')
+    expect(consoleMock).toHaveBeenCalledWith('Processed socket responses: 1')
+
+    cleanup()
+  })
+
+  it('should not report when nothing was handled', async () => {
+    flushSocketStats()
+
+    expect(consoleMock).not.toHaveBeenCalled()
+  })
+
+  it('should not count heartbeats', async () => {
+    const [conn, cleanup] = await createSocketConnection()
+
+    logRequest(conn, 'v1.heartbeat')
+    flushSocketStats()
 
     expect(consoleMock).not.toHaveBeenCalled()
 

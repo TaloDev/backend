@@ -1,7 +1,11 @@
 import { APIKeyScope } from '../../../../src/entities/api-key.js'
 import GameChannelFactory from '../../../fixtures/GameChannelFactory.js'
-import createSocketIdentifyMessage from '../../../utils/createSocketIdentifyMessage.js'
-import createTestSocket from '../../../utils/createTestSocket.js'
+import PlayerFactory from '../../../fixtures/PlayerFactory.js'
+import createAPIKeyAndToken from '../../../utils/createAPIKeyAndToken.js'
+import createSocketIdentifyMessage, {
+  persistTestSocketTicket,
+} from '../../../utils/createSocketIdentifyMessage.js'
+import createTestSocket, { createTestClient } from '../../../utils/createTestSocket.js'
 
 describe('Game channel listeners - message', () => {
   it('should successfully send a message', async () => {
@@ -142,6 +146,91 @@ describe('Game channel listeners - message', () => {
         expect(actual.data.channel.id).toBe(channel.id)
         expect(actual.data.message).toBe('second')
         expect(actual.data.playerAlias.id).toBe(player.aliases[0].id)
+      })
+    })
+  })
+
+  it('should serve repeat messages from the memory cache', async () => {
+    const { identifyMessage, ticket, player } = await createSocketIdentifyMessage([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.READ_GAME_CHANNELS,
+      APIKeyScope.WRITE_GAME_CHANNELS,
+    ])
+
+    const channel = await new GameChannelFactory(player.game).one()
+    channel.members.add(player.aliases[0])
+
+    await em.persist(channel).flush()
+
+    await createTestSocket(`/?ticket=${ticket}`, async (client) => {
+      await client.identify(identifyMessage)
+
+      // first message populates the memory cache
+      client.sendJson({
+        req: 'v1.channels.message',
+        data: { channel: { id: channel.id }, message: 'first' },
+      })
+      await client.expectJson((actual) => {
+        expect(actual.res).toBe('v1.channels.message')
+      })
+
+      // the second message is served from the memory cache
+      client.sendJson({
+        req: 'v1.channels.message',
+        data: { channel: { id: channel.id }, message: 'second' },
+      })
+      await client.expectJson((actual) => {
+        expect(actual.res).toBe('v1.channels.message')
+        expect(actual.data.channel).toMatchObject({ id: channel.id, name: channel.name })
+        expect(actual.data.message).toBe('second')
+        expect(actual.data.playerAlias.id).toBe(player.aliases[0].id)
+      })
+    })
+  })
+
+  it('should pick up a new member after the members cache is cleared', async () => {
+    const [apiKey] = await createAPIKeyAndToken([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.READ_GAME_CHANNELS,
+      APIKeyScope.WRITE_GAME_CHANNELS,
+    ])
+    const playerA = await new PlayerFactory([apiKey.game]).one()
+    const playerB = await new PlayerFactory([apiKey.game]).one()
+    await em.persist([playerA, playerB]).flush()
+
+    const channel = await new GameChannelFactory(apiKey.game).one()
+    channel.members.add(playerA.aliases[0])
+    await em.persist(channel).flush()
+
+    const ticketA = await persistTestSocketTicket(apiKey, playerA)
+    const ticketB = await persistTestSocketTicket(apiKey, playerB)
+
+    await createTestSocket(`/?ticket=${ticketA.ticket}`, async (clientA, wss, port) => {
+      await clientA.identify(ticketA.identifyMessage)
+      const clientB = await createTestClient(port, `/?ticket=${ticketB.ticket}`)
+      await clientB.identify(ticketB.identifyMessage)
+
+      const messagePayload = {
+        req: 'v1.channels.message',
+        data: { channel: { id: channel.id }, message: 'Hello world' },
+      }
+
+      // A's message populates the members cache without B
+      clientA.sendJson(messagePayload)
+      await clientA.expectJson((actual) => {
+        expect(actual.res).toBe('v1.channels.message')
+      })
+
+      // B joins the channel
+      await channel.addMember({ socket: wss, playerAlias: playerB.aliases[0] })
+      await em.flush()
+
+      // the listener rejects anyone missing from the members it reads,
+      // so this reply proves B is in the refreshed cache
+      clientB.sendJson(messagePayload)
+      await clientB.expectJson((actual) => {
+        expect(actual.res).toBe('v1.channels.message')
+        expect(actual.data.playerAlias.id).toBe(playerB.aliases[0].id)
       })
     })
   })

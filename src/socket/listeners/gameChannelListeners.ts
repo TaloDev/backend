@@ -4,8 +4,9 @@ import { z, ZodType } from 'zod'
 import { APIKeyScope } from '../../entities/api-key.js'
 import GameChannel from '../../entities/game-channel.js'
 import { incrementChannelTotalMessages } from '../../lib/queues/game-metrics/flush-channel-total-messages-queue-handler.js'
+import { withMemoryCache } from '../memoryCache.js'
 import { SocketClientError } from '../messages/socketError.js'
-import { sendMessages } from '../messages/socketMessage.js'
+import { sendSerializedMessages } from '../messages/socketMessage.js'
 import { SocketMessageListener } from '../router/createListener.js'
 import createListener from '../router/createListener.js'
 
@@ -23,20 +24,26 @@ async function checkChannelExists({
   gameId: number
 }) {
   const existsKey = GameChannel.getSocketExistenceKey(channelId)
-  const cache = await redis.get(existsKey)
 
-  if (cache) {
-    return cache === '1'
-  }
+  return withMemoryCache({ key: existsKey }, async () => {
+    const cache = await redis.get(existsKey)
 
-  const results = await em
-    .getConnection()
-    .execute('select 1 from game_channel where id = ? and game_id = ? limit 1', [channelId, gameId])
+    if (cache) {
+      return cache === '1'
+    }
 
-  const exists = results.length > 0
-  await redis.set(existsKey, exists ? '1' : '0', 'EX', ttl)
+    const results = await em
+      .getConnection()
+      .execute('select 1 from game_channel where id = ? and game_id = ? limit 1', [
+        channelId,
+        gameId,
+      ])
 
-  return exists
+    const exists = results.length > 0
+    await redis.set(existsKey, exists ? '1' : '0', 'EX', ttl)
+
+    return exists
+  })
 }
 
 async function getChannelMembers({
@@ -48,30 +55,33 @@ async function getChannelMembers({
   redis: Redis
   channelId: number
 }) {
-  let memberIds: Set<string>
-
   const membersKey = GameChannel.getSocketMembersKey(channelId)
-  const cache = await redis.get(membersKey)
 
-  if (cache !== null) {
-    memberIds = new Set(cache === '' ? [] : cache.split(','))
-  } else {
-    const results = await em
-      .getConnection()
-      .execute<{ player_alias_id: number }[]>(
-        'select player_alias_id from game_channel_members where game_channel_id = ?',
-        [channelId],
-      )
+  return withMemoryCache({ key: membersKey }, async (): Promise<Set<string>> => {
+    let memberIds: Set<string>
 
-    const ids = results.map(({ player_alias_id }) => String(player_alias_id))
-    memberIds = new Set(ids)
-    await redis.set(membersKey, ids.join(','), 'EX', ttl)
-  }
+    const cache = await redis.get(membersKey)
 
-  return memberIds
+    if (cache !== null) {
+      memberIds = new Set(cache === '' ? [] : cache.split(','))
+    } else {
+      const results = await em
+        .getConnection()
+        .execute<{ player_alias_id: number }[]>(
+          'select player_alias_id from game_channel_members where game_channel_id = ?',
+          [channelId],
+        )
+
+      const ids = results.map(({ player_alias_id }) => String(player_alias_id))
+      memberIds = new Set(ids)
+      await redis.set(membersKey, ids.join(','), 'EX', ttl)
+    }
+
+    return memberIds
+  })
 }
 
-async function getChannelData({
+async function getChannelDataJson({
   em,
   redis,
   channelId,
@@ -81,18 +91,21 @@ async function getChannelData({
   channelId: number
 }) {
   const channelDataKey = GameChannel.getSocketDataKey(channelId)
-  const cache = await redis.get(channelDataKey)
 
-  if (cache) {
-    return JSON.parse(cache)
-  }
+  return withMemoryCache({ key: channelDataKey }, async () => {
+    const cache = await redis.get(channelDataKey)
 
-  const channel = await em.repo(GameChannel).findOneOrFail(channelId)
-  const data = channel.toJSON()
+    if (cache) {
+      return cache
+    }
 
-  await redis.set(channelDataKey, JSON.stringify(data), 'EX', ttl)
+    const channel = await em.repo(GameChannel).findOneOrFail(channelId)
+    const data = JSON.stringify(channel.toJSON())
 
-  return data
+    await redis.set(channelDataKey, data, 'EX', ttl)
+
+    return data
+  })
 }
 
 const gameChannelListeners = [
@@ -130,10 +143,10 @@ const gameChannelListeners = [
         )
       })
 
-      sendMessages(conns, 'v1.channels.message', {
-        channel: await getChannelData({ em, redis, channelId }),
-        message: data.message,
-        playerAlias: await conn.getPlayerAlias(),
+      sendSerializedMessages(conns, 'v1.channels.message', {
+        channel: await getChannelDataJson({ em, redis, channelId }),
+        message: JSON.stringify(data.message),
+        playerAlias: await conn.getPlayerAliasJson(),
       })
 
       await incrementChannelTotalMessages(channelId)

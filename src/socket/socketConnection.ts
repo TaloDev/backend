@@ -90,6 +90,8 @@ export default class SocketConnection {
       redis,
       this.rateLimitKey,
       this.getRateLimitMaxRequests(),
+      60,
+      'memory',
     )
 
     if (rateLimitExceeded) {

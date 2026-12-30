@@ -46,6 +46,23 @@ describe('Socket rate limiting', () => {
     })
   })
 
+  it('should enforce the connection limit', async () => {
+    const { ticket } = await createSocketIdentifyMessage([])
+
+    await createTestSocket(`/?ticket=${ticket}`, async (client, socket) => {
+      const conn = socket.findConnections(() => true)[0]
+      const multi = vi.spyOn(socket.redis, 'multi')
+
+      for (let i = 0; i < 300; i++) {
+        expect(await conn.checkRateLimitExceeded(socket.redis)).toBe(false)
+      }
+
+      expect(await conn.checkRateLimitExceeded(socket.redis)).toBe(true)
+      expect(conn.rateLimitWarnings).toBe(1)
+      expect(multi).not.toHaveBeenCalled()
+    })
+  })
+
   it('should disconnect connections after 3 warnings', async () => {
     const { identifyMessage, ticket, player } = await createSocketIdentifyMessage([
       APIKeyScope.READ_PLAYERS,

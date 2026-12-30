@@ -99,19 +99,13 @@ export default class Socket {
 
   async handleMessage(ws: WebSocket, data: RawData) {
     await withIsolationScope(async () => {
-      await getSocketTracer().startActiveSpan('socket.message', async (span) => {
-        try {
-          const connection = this.connections.get(ws)
-          if (connection) {
-            await this.router.handleMessage({ conn: connection, rawData: data, em: this.em })
-            /* v8 ignore next 3 -- @preserve */
-          } else {
-            await this.closeConnection(ws)
-          }
-        } finally {
-          span.end()
-        }
-      })
+      const connection = this.connections.get(ws)
+      if (connection) {
+        await this.router.handleMessage({ conn: connection, rawData: data, em: this.em })
+        /* v8 ignore next 3 -- @preserve */
+      } else {
+        await this.closeConnection(ws)
+      }
     })
   }
 

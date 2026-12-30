@@ -30,10 +30,7 @@ export async function withMemoryCache<T>(
     }
 
     if (cache.size >= maxEntries) {
-      const oldest = cache.keys().next()
-      if (!oldest.done) {
-        cache.delete(oldest.value)
-      }
+      cache.delete(cache.keys().next().value as string)
     }
   }
 

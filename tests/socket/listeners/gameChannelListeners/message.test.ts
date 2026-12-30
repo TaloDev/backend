@@ -1,4 +1,7 @@
 import { APIKeyScope } from '../../../../src/entities/api-key.js'
+import GameChannel from '../../../../src/entities/game-channel.js'
+import PlayerAlias from '../../../../src/entities/player-alias.js'
+import { clearMemoryCache } from '../../../../src/socket/memoryCache.js'
 import GameChannelFactory from '../../../fixtures/GameChannelFactory.js'
 import PlayerFactory from '../../../fixtures/PlayerFactory.js'
 import createAPIKeyAndToken from '../../../utils/createAPIKeyAndToken.js'
@@ -183,6 +186,50 @@ describe('Game channel listeners - message', () => {
         expect(actual.res).toBe('v1.channels.message')
         expect(actual.data.channel).toMatchObject({ id: channel.id, name: channel.name })
         expect(actual.data.message).toBe('second')
+        expect(actual.data.playerAlias.id).toBe(player.aliases[0].id)
+      })
+    })
+  })
+
+  it('should read the channel and alias from redis when the keys are already cached', async () => {
+    const { identifyMessage, ticket, player } = await createSocketIdentifyMessage([
+      APIKeyScope.READ_PLAYERS,
+      APIKeyScope.READ_GAME_CHANNELS,
+      APIKeyScope.WRITE_GAME_CHANNELS,
+    ])
+
+    const channel = await new GameChannelFactory(player.game).one()
+    channel.members.add(player.aliases[0])
+    await em.persist(channel).flush()
+
+    const keys = {
+      existence: GameChannel.getSocketExistenceKey(channel.id),
+      members: GameChannel.getSocketMembersKey(channel.id),
+      data: GameChannel.getSocketDataKey(channel.id),
+      alias: PlayerAlias.getSocketDataKey(player.aliases[0].id),
+    }
+
+    await redis.set(keys.existence, '1', 'EX', 600)
+    await redis.set(keys.members, String(player.aliases[0].id), 'EX', 600)
+    await redis.set(keys.data, JSON.stringify(channel.toJSON()), 'EX', 600)
+    await redis.set(keys.alias, JSON.stringify(player.aliases[0].toJSON()), 'EX', 600)
+
+    for (const key of Object.values(keys)) {
+      clearMemoryCache(key)
+    }
+
+    await createTestSocket(`/?ticket=${ticket}`, async (client) => {
+      await client.identify(identifyMessage)
+
+      client.sendJson({
+        req: 'v1.channels.message',
+        data: { channel: { id: channel.id }, message: 'Hello world' },
+      })
+
+      await client.expectJson((actual) => {
+        expect(actual.res).toBe('v1.channels.message')
+        expect(actual.data.channel.id).toBe(channel.id)
+        expect(actual.data.message).toBe('Hello world')
         expect(actual.data.playerAlias.id).toBe(player.aliases[0].id)
       })
     })

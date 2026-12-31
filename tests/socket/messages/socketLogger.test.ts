@@ -122,6 +122,24 @@ describe('Socket logger', () => {
     expect(setTraceAttributesMock).toHaveBeenLastCalledWith({ 'socket.ip': '1.1.1.1' })
   })
 
+  it('should trace the first forwarded address', () => {
+    const req = new IncomingMessage(new Socket())
+    Object.defineProperty(req.socket, 'remoteAddress', { value: '1.1.1.1' })
+    req.headers['x-forwarded-for'] = ' 2.2.2.2 , 3.3.3.3'
+
+    traceConnection(req)
+
+    expect(setTraceAttributesMock).toHaveBeenLastCalledWith({ 'socket.ip': '2.2.2.2' })
+  })
+
+  it('should trace an empty address when the request has none', () => {
+    const req = new IncomingMessage(new Socket())
+
+    traceConnection(req)
+
+    expect(setTraceAttributesMock).toHaveBeenLastCalledWith({ 'socket.ip': '' })
+  })
+
   it('should report how many requests and responses were handled', async () => {
     const [conn, cleanup] = await createSocketConnection()
 

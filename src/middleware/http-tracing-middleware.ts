@@ -152,13 +152,13 @@ export async function httpTracingMiddleware(ctx: Context, next: Next) {
     ...buildHeaders('request', ctx.request.headers),
     'http.method': ctx.method,
     'http.route': ctx.path,
-    'http.request.body': safeStringifyBody(ctx.request.body),
   })
 
   ctx.res.on('finish', () => {
     setTraceAttributes({
       ...buildHeaders('response', ctx.response.headers),
       'http.response_size': ctx.response.length,
+      'http.request.body': safeStringifyBody(ctx.request.body),
       'http.response.body': safeStringifyBody(ctx.response.body),
     })
   })

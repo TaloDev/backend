@@ -1,4 +1,5 @@
 import { setTraceAttributes } from '@hyperdx/node-opentelemetry'
+import { trace } from '@opentelemetry/api'
 import { IncomingHttpHeaders, OutgoingHttpHeaders } from 'http'
 import { Context, Next } from 'koa'
 import { isPublicHealthCheck } from '../lib/routing/route-info.js'
@@ -148,14 +149,16 @@ export async function httpTracingMiddleware(ctx: Context, next: Next) {
     return next()
   }
 
+  const rootSpan = trace.getActiveSpan()
+
   setTraceAttributes({
-    ...buildHeaders('request', ctx.request.headers),
     'http.method': ctx.method,
     'http.route': ctx.path,
   })
 
   ctx.res.on('finish', () => {
-    setTraceAttributes({
+    rootSpan?.setAttributes({
+      ...buildHeaders('request', ctx.request.headers),
       ...buildHeaders('response', ctx.response.headers),
       'http.response_size': ctx.response.length,
       'http.request.body': safeStringifyBody(ctx.request.body),

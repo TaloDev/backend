@@ -14,15 +14,8 @@ import { configureProtectedRoutes } from './config/protected-routes.js'
 import { initProviders } from './config/providers.js'
 import { configurePublicRoutes } from './config/public-routes.js'
 import { trustedProxyHops } from './lib/proxy/trustedProxyHops.js'
-import { corsMiddleware } from './middleware/cors-middleware.js'
-import { devDataMiddleware } from './middleware/dev-data-middleware.js'
-import { errorMiddleware } from './middleware/error-middleware.js'
-import { helmetMiddleware } from './middleware/helmet-middleware.js'
-import { httpTracingMiddleware } from './middleware/http-tracing-middleware.js'
+import { frameworkMiddleware } from './middleware/framework-middleware.js'
 import { limiterMiddleware } from './middleware/limiter-middleware.js'
-import { loggerMiddleware } from './middleware/logger-middleware.js'
-import { requestContextMiddleware } from './middleware/request-context-middleware.js'
-import { trailingSlashMiddleware } from './middleware/trailing-slash-middleware.js'
 import Socket from './socket/index.js'
 import { setSocketInstance } from './socket/socketRegistry.js'
 
@@ -35,16 +28,9 @@ export default async function init() {
 
   await initProviders(app, isTest)
 
-  app.use(trailingSlashMiddleware)
-  if (!isTest) app.use(loggerMiddleware)
-  app.use(errorMiddleware)
+  app.use(frameworkMiddleware({ isTest }))
   app.use(bodyParser({ parsedMethods: ['POST', 'PUT', 'PATCH', 'DELETE'] }))
-  if (!isTest) app.use(httpTracingMiddleware)
-  app.use(helmetMiddleware)
-  app.use(corsMiddleware)
-  app.use(devDataMiddleware)
   app.use(limiterMiddleware)
-  app.use(requestContextMiddleware)
   app.use(compress())
 
   configurePublicRoutes(app)

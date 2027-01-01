@@ -1,8 +1,8 @@
 import { setTraceAttributes } from '@hyperdx/node-opentelemetry'
-import { trace } from '@opentelemetry/api'
 import { IncomingHttpHeaders, OutgoingHttpHeaders } from 'http'
 import { Context, Next } from 'koa'
 import { isPublicHealthCheck } from '../lib/routing/route-info.js'
+import { getRequestSpan } from '../lib/tracing/request-span.js'
 
 const DENYLIST = [
   'authorization',
@@ -149,22 +149,18 @@ export async function httpTracingMiddleware(ctx: Context, next: Next) {
     return next()
   }
 
-  const rootSpan = trace.getActiveSpan()
-
   setTraceAttributes({
     'http.method': ctx.method,
     'http.route': ctx.path,
   })
 
-  ctx.res.on('finish', () => {
-    rootSpan?.setAttributes({
-      ...buildHeaders('request', ctx.request.headers),
-      ...buildHeaders('response', ctx.response.headers),
-      'http.response_size': ctx.response.length,
-      'http.request.body': safeStringifyBody(ctx.request.body),
-      'http.response.body': safeStringifyBody(ctx.response.body),
-    })
-  })
-
   await next()
+
+  getRequestSpan(ctx.req)?.setAttributes({
+    ...buildHeaders('request', ctx.request.headers),
+    ...buildHeaders('response', ctx.response.headers),
+    'http.response_size': ctx.response.length,
+    'http.request.body': safeStringifyBody(ctx.request.body),
+    'http.response.body': safeStringifyBody(ctx.response.body),
+  })
 }

@@ -154,13 +154,15 @@ export async function httpTracingMiddleware(ctx: Context, next: Next) {
     'http.route': ctx.path,
   })
 
-  await next()
-
-  getRequestSpan(ctx.req)?.setAttributes({
-    ...buildHeaders('request', ctx.request.headers),
-    ...buildHeaders('response', ctx.response.headers),
-    'http.response_size': ctx.response.length,
-    'http.request.body': safeStringifyBody(ctx.request.body),
-    'http.response.body': safeStringifyBody(ctx.response.body),
+  ctx.res.on('finish', () => {
+    getRequestSpan(ctx.req)?.setAttributes({
+      ...buildHeaders('request', ctx.request.headers),
+      ...buildHeaders('response', ctx.response.headers),
+      'http.response_size': ctx.response.length,
+      'http.request.body': safeStringifyBody(ctx.request.body),
+      'http.response.body': safeStringifyBody(ctx.response.body),
+    })
   })
+
+  await next()
 }
